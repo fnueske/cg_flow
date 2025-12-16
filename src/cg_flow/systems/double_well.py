@@ -6,21 +6,20 @@ from cg_flow.systems.potential import MDPotential
 """ Double-Well Potential """
 class DoubleWellMDPotential(MDPotential):
 
-    def __init__(self, beta: float, d: int, K: float = 1.0):
-        """Initialize the Double-Well MD potential. The potential is defined as:
+    def __init__(self, beta: float, K: float = 1.0):
+        """Initialize the one-dimensional Double-Well MD potential. 
+        The potential is defined as:
             V(x) = K * (x^2 - 1)^2
 
         Parameters
         ----------
         beta : float, optional
             inverse temperature
-        d : int
-            dimensionality of the system
         K : float, optional
             force constant of double well, by default 1.0
         """
         # Initialize parent class:
-        super().__init__(beta, d)
+        super().__init__(beta, 1)
         # Set force constant:
         self.K = K
         # Compute normalization constant for ground state:
