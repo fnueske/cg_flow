@@ -6,7 +6,7 @@ from cg_flow.systems.potential import MDPotential
 """ Double-Well Potential """
 class MuellerBrownPotential(MDPotential):
 
-    def __init__(self, beta: float, K: np.ndarray = np.array([ -200.0, -100.0, -170.0, 15.0]),
+    def __init__(self, beta: float, K: np.ndarray = np.array([ -20.0, -10.0, -17.0, 1.50]),
                  A: np.ndarray = np.array([ -1.0, -1.0, -6.5, 0.7]),
                  B: np.ndarray = np.array([ 0.0, 0.0, 11.0, 0.6]),
                  C: np.ndarray = np.array([ -10.0, -10.0, -6.5, 0.7]),
@@ -22,7 +22,7 @@ class MuellerBrownPotential(MDPotential):
         beta : float, optional
             inverse temperature
         K : np.ndarray, optional
-            force constants of the Gaussian terms, by default np.array([ -200.0, -100.0, -170.0, 15.0])
+            force constants of the Gaussian terms, by default np.array([ -20.0, -10.0, -17.0, 1.50])
         A : np.ndarray, optional
             parameter A of the Gaussian terms, by default np.array([ -1.0, -1.0, -6.5, 0.7])
         B : np.ndarray, optional
