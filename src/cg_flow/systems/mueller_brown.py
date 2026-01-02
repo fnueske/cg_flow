@@ -1,5 +1,5 @@
 import numpy as np
-from scipy.integrate import quad
+from scipy.integrate import dblquad
 
 from cg_flow.systems.potential import MDPotential
 
@@ -43,6 +43,75 @@ class MuellerBrownPotential(MDPotential):
         self.C = C
         self.x0 = x0
         self.y0 = y0
+        # Set boundaries for evaluation of partition function:
+        self.Lx = (-2.0, 1.5)
+        self.Ly = (-0.5, 2.5)
+        # Declare partition function as None (will be computed on first access):
+        self.Z = None
+
+    """ Properties: """
+    @property
+    def Z(self):
+        return self._Z
+    
+    @Z.setter
+    def Z(self, value):
+        self._Z = value
+
+    @Z.getter
+    def Z(self):
+        """ Compute partition function if not yet done """
+        if self._Z is None:
+            self._Z = dblquad(lambda y, x: np.exp(-self.beta * self._potential(np.array([[x, y]]))), 
+                             self.Lx[0], self.Lx[1], self.Ly[0], self.Ly[1])[0]
+        return self._Z
+        
+    def rejection_sampling(self, nsample, batch_size=1000) -> np.ndarray:
+        """ Generate samples from the Mueller-Brown potential using rejection sampling
+
+        Parameters
+        ----------
+        nsample : int
+            number of samples to generate
+
+        Returns
+        -------
+        np.ndarray (nsample, 2)
+            generated samples
+        """
+        # Prepare sampling:
+        samples = np.zeros((nsample, 2))
+        if batch_size > nsample:
+            batch_size = nsample
+        nsuccess = 0
+        # Compute minimum of potential for rejection sampling:
+        xgrid = np.linspace(self.Lx[0], self.Lx[1], 100)
+        ygrid = np.linspace(self.Ly[0], self.Ly[1], 100)
+        X, Y = np.meshgrid(xgrid, ygrid)
+        Vgrid = self._potential(np.vstack([X.ravel(), Y.ravel()]).T)
+        # Compute envelope for rejection sampling:
+        M = np.exp(-self.beta * Vgrid.min())
+        
+        # Rejection sampling:
+        niter = 0
+        while nsuccess < nsample:
+            # Determine number of samples to draw in this batch:
+            n_to_sample = min(batch_size, nsample - nsuccess)
+            # Draw uniform samples:
+            x_rand = np.random.uniform(self.Lx[0], self.Lx[1], size=n_to_sample)
+            y_rand = np.random.uniform(self.Ly[0], self.Ly[1], size=n_to_sample)
+            V_val = self._potential(np.vstack([x_rand, y_rand]).T)
+            # Draw uniform samples for rejection:
+            u = np.random.uniform(0, 1, size=n_to_sample)
+            # Determine which samples are accepted:
+            accepted = u < np.exp(-self.beta*V_val) / M
+            # Keep these samples and update counter:
+            samples[nsuccess:nsuccess+np.sum(accepted)] = np.vstack([x_rand[accepted], y_rand[accepted]]).T
+            nsuccess += np.sum(accepted)
+            niter += 1
+        print(f"Rejection sampling completed in {niter} iterations.")
+        return np.array(samples)
+
 
     def _potential(self, x: np.ndarray) -> np.ndarray:
         """ Implements the classical Double-Well potential
