@@ -44,8 +44,8 @@ class MuellerBrownPotential(MDPotential):
         self.x0 = x0
         self.y0 = y0
         # Set boundaries for evaluation of partition function:
-        self.Lx = (-2.0, 1.5)
-        self.Ly = (-0.5, 2.5)
+        self.Lx = (-1.5, 1.0)
+        self.Ly = (-0.3, 2.0)
         # Declare partition function as None (will be computed on first access):
         self.Z = None
 
