@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.scripts]
-cg-flow = "cg_flow:main"
+cg-flow = "cg_flow.main:__main"
 
 [build-system]
 requires = ["uv_build>=0.8.10,<0.9.0"]
