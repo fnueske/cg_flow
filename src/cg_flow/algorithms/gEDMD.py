@@ -1,5 +1,47 @@
 import numpy as np
-from scipy.linalg import eigh
+from scipy.linalg import eigh, pinv, sqrtm
+
+from sklearn.model_selection import train_test_split
+
+""" Cross-validation tool for VAMP score: """
+def cv_vamp_score(X, phi, beta, nev, n_split):
+    vs_test = np.zeros(n_split)
+    for ii in range(n_split):
+        # Split data randomly into training and test data:
+        xtrain, xtest = train_test_split(X, train_size=.75)
+        # Learn transformation on training data:
+        _, W = eigendecomp_gedmd(xtrain, phi, beta)
+        W = W[:, :nev]
+        # Compute VAMP score on test data:
+        vs = vamp_score(xtest, W, phi, beta, orth=True)
+        vs_test[ii] = vs
+
+    return vs_test
+
+
+""" Convenience functions to compute VAMP score """
+def vamp_score(X, W, phi, beta, orth=False):
+
+    # Compute mass and stiffness matrices for data:
+    Gx, Ax = gedmd_reversible(X, phi, beta)
+    # Orthogonalize transformation if required:
+    if orth:
+        sg, Ug = eigh(W.T @ Gx @ W)
+        W = W @ (Ug * (sg**(-0.5))[None, :])
+    # Compute trace of reduced stiffness matrix:
+    vs = np.trace(W.T @ Ax @ W)
+
+    return vs
+
+# def vamp_score_sqrt(X, phi, beta, nev):
+
+#     # Compute mass and stiffness matrices:
+#     G, A = gedmd_reversible(X, phi, beta)    
+#     # Cmpute matrix square root of G:
+#     L = sqrtm(G)
+#     L = pinv(L)
+#     # Sum up eigenvalues:
+#     return np.trace((L.T @ A @ L)[:nev, :nev])
 
 """ Function to compute gEDMD eigenvalues from DMC data """
 def eigendecomp_gedmd(X, phi, beta):
@@ -21,7 +63,7 @@ def eigendecomp_gedmd(X, phi, beta):
         gEDMD eigenvectors
     """    
     # Compute gEDMD correlation matrices:
-    A, G = gedmd_reversible(X, phi, beta)
+    G, A = gedmd_reversible(X, phi, beta)
     # Compute whitening transformation:
     L = whitening_transform_eig(G, rmin=1)
 
@@ -47,6 +89,13 @@ def gedmd_reversible(X, phi, beta):
         basis set used for feature representation
     beta : float
         inverse temperature parameter
+
+    Returns
+    -------
+    G: ndarray (n, n)
+        the mass matrix of phi on the data X
+    A: ndarray (n, n)
+        the stiffness matrix of phi on the data X
     """
     # Evaluate basis functions and compile outer products on data:
     phi_x = phi(X)
@@ -56,7 +105,7 @@ def gedmd_reversible(X, phi, beta):
     G = phi_x.T @ phi_x / X.shape[0]
     A = np.einsum('ikm, ijm-> kj', dphi_dx, dphi_dx) / (2*beta * X.shape[0])
 
-    return A, G
+    return G, A
 
 
 
