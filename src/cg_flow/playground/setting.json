@@ -1,0 +1,14 @@
+{
+    "beta": 1,
+    "new_data":0,
+    "data_path": "results",
+    "dt":0.001,
+    "diff_const": 2,
+    "return_dlogp": 0,
+    "lemon_ratio": 1.062,
+    "cg_dim":1,
+    "rff_sigma":1,
+    "retrain": true,
+    "pretrained_weights": true,
+    "loss": "vamp"
+}
