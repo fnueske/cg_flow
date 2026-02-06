@@ -23,7 +23,7 @@ def data_loader(lemonslice, config):
         X_pol_full = X_pol[:,::delta]
         cg_data_full = X_pol[1,::delta] 
     else:    
-        with h5py.File(config.data_path+f'/lemon_data_beta_{config.beta:.2f}.h5', 'r') as f:
+        with h5py.File(config.data_path+f'/lemon_nonsym_data_beta_{config.beta:.2f}.h5', 'r') as f:
             X_full = f['x'][()][:,::delta] 
             X_pol_full = f['x_pol'][()][:,::delta]
         cg_data_full = X_pol_full[1,::delta] 

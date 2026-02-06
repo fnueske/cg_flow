@@ -1,61 +1,10 @@
 import torch
-import numpy as np
-import thermo.interpolants as interpolants
-
-from typing import Callable
-from abc import abstractmethod
 import RFF_torch as rf
+from torch.func import jacrev, vmap
 
-
-class BaseVelocityLoss(torch.nn.Module):
-    def __init__(self, interpolant) -> None:
-        super(BaseVelocityLoss, self).__init__()
-        self.interpolant = interpolant
-
-    @abstractmethod
-    def forward(self, b, pos0, pos1, beta0, beta1=None):
-        pass
-    
-    @abstractmethod
-    def loss_per_sample(self, t, pos0, pos1, bt):
-        pass
-
-    @abstractmethod
-    def make_batch_loss(self) -> Callable:
-        pass
-
-class TwoSidedVelocityLoss(BaseVelocityLoss):
-    def __init__(self, interpolant) -> None:
-        assert isinstance(interpolant, interpolants.LinearInterpolant)
-        super(TwoSidedVelocityLoss, self).__init__(interpolant)
-
-    def forward(self, b, pos0, pos1):
-        pos_t_plus, pos_t_minus, t, z = self.interpolant.interpolate(pos0, pos1)
-        # get bt_plus and bt_minus
-        bt_plus = b(pos_t_plus, t)
-        bt_minus = b(pos_t_minus, t)
-
-        # calc loss
-        loss_fn = self.make_batch_loss()
-        loss_val = loss_fn(t, z, pos0, pos1, bt_plus, bt_minus).mean()
-        return loss_val
-
-    def loss_per_sample(self, t, z, pos0, pos1, bt_plus, bt_minus):
-        dtIt = self.interpolant.dtIt(t, pos0, pos1)
-        gamma_dot = self.interpolant.gamma_dot(t)
-
-        # compute loss from two "directions" for improved numerical stability
-        loss = 0.5*torch.sum(bt_plus**2) - torch.sum((dtIt + gamma_dot*z) * bt_plus)
-        loss += 0.5*torch.sum(bt_minus**2) - torch.sum((dtIt - gamma_dot*z) * bt_minus)
-        return loss
-    
-    def make_batch_loss(self) -> Callable:
-        in_dims = (0, 0, 0, 0, 0, 0)  # share batch dimension
-        batched_loss = torch.vmap(self.loss_per_sample, in_dims=in_dims, randomness='different')
-        return batched_loss
-    
 def loss_vamp(x_mapped, x, omega, input):
     x_mapped = x_mapped[:,0][:, None]
+
     omega = torch.from_numpy(omega).to(x_mapped.device).to(x_mapped.dtype)
 
     dy1_dx = torch.autograd.grad(
@@ -64,27 +13,27 @@ def loss_vamp(x_mapped, x, omega, input):
     grad_outputs=torch.ones_like(x_mapped), 
     create_graph=True
     )[0]
-    # print(dy1_dx.mean())
+    # print(dy1_dx.shape)
     a_cg = input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2) #+ 1e-3
-    print(a_cg.max())
+    # print(a_cg.max())
+    # x_mapped = x_mapped - x_mapped.mean()
 
     M0, Ml = rf.M_RFF_Generator(x_mapped, omega, a=a_cg[None, None, :]) 
     M = torch.matmul(M0.t(), M0)
-    eigs, _, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) 
-    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=Ml.size(-1)) 
-    
+    eigs, _, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
+    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=6) # Ml.size(-1) 
+    # print(eigs[:4])
+    # exit()
     # print(Lr.size())
     # exit()
     # print(eigs[1:4])
     # print((eigs.detach().cpu().numpy()[:4]**2).sum())
     # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
-    loss = torch.linalg.norm(Lr)**2/Lr.size(0) #+ torch.mean(dy1_dx**2) + 5*torch.std(dy1_dx**2)
-    # print(torch.mean(dy1_dx**2))
-    # print(torch.std(dy1_dx**2))
-    
-    # loss = torch.sum(eigs[1:4]**2)/Lr.size()[0]
-    # loss2 = torch.sum(eigs**2)/Lr.size()[0]
+    # loss = torch.linalg.norm(Lr)**2/Lr.size(0) #+ torch.mean(dy1_dx**2) + 5*torch.std(dy1_dx**2)
 
+    loss = 1 * torch.sum(eigs[1:4]**2) #+ torch.max(dy1_dx**2)#+ 10 * torch.std(dy1_dx**2) #+ torch.max(dy1_dx**2) # + torch.std(dy1_dx**2)/Lr.size(0) 
+    # loss2 = torch.sum(eigs**2)/Lr.size()[0]
+    # print(torch.std(dy1_dx**2))
     # print(loss)
 
     return loss
@@ -102,10 +51,11 @@ def loss_polar(x_mapped, x):
     grad_outputs=torch.ones_like(x_mapped[:,0]), 
     create_graph=True
     )[0]
-    print(loss)
-    loss = loss + torch.mean(dy1_dx**2) + 5 * torch.std(dy1_dx**2)
-    print(torch.mean(dy1_dx**2))
-    print(torch.std(dy1_dx**2))
+    # print(loss)
+    loss = loss + torch.mean(dy1_dx**2) + 0.1 * torch.std(dy1_dx**2)
+    # print(torch.mean(dy1_dx**2))
+    # print(torch.std(dy1_dx**2))
+    # print(loss)
     # exit()
     return loss
 
@@ -113,38 +63,137 @@ def loss_reg(x_mapped, x):
     dist_ori = torch.cdist(x[:10], x[:10]) 
     dist_map = torch.cdist(x_mapped[:10], x_mapped[:10])
     diversity_loss = torch.mean(torch.abs(dist_ori - dist_map)) 
+    # print(diversity_loss)
 
-    displacement_loss = torch.mean(torch.norm(x_mapped - x, dim=1))
-    unused_var_loss = torch.mean((x_mapped[:, 1] - x[:, 1])**2)
+    # displacement_loss = torch.mean(torch.norm(x_mapped - x, dim=1))
+    # unused_var_loss = torch.mean((x_mapped[:, 1] - x[:, 1])**2)
+    # print(displacement_loss)
 
-    loss = .1 * diversity_loss + .1 * displacement_loss # 1 * unused_var_loss
+    loss = 1 * diversity_loss #+ 1 * displacement_loss # 1 * unused_var_loss
+    # print('asd')
     return loss
 
 
 def loss_variational_distance(x_mapped, bins=60):
-    x = x_mapped[:,1].contiguous()
+    x = x_mapped[:, 1]
     n_samples = x.size(0)
-    mu = torch.mean(x)
-    sigma = torch.std(x)
-    if sigma == 0:
-        sigma = 1e-6
-    # min_val, max_val = x.min(), x.max()
-    min_val, max_val = (-2,2)
-    bin_edges = torch.linspace(min_val, max_val, bins + 1, device=x.device)
     
-    bin_indices = torch.bucketize(x, bin_edges) - 1
-    bin_indices = torch.clamp(bin_indices, 0, bins - 1)
+    # 1. Sort your transformed data
+    x_sorted, _ = torch.sort(x)
     
-    # Count occurrences in each bin
-    counts = torch.bincount(bin_indices, minlength=bins)
-    p_data = counts.float() / n_samples
+    # 2. Generate "perfect" sorted samples from a Standard Normal
+    # We use the CDF inverse (PPF) to get the exact quantiles
+    # This represents the "ideal" Gaussian we want to match
+    z = torch.linspace(0.001, 0.999, n_samples, device=x.device)
+    target_gaussian_sorted = torch.distributions.Normal(0, 1).icdf(z)
     
-    normal_dist = torch.distributions.Normal(mu, sigma)
-    cdf_values = normal_dist.cdf(bin_edges)
-    q_gauss = cdf_values[1:] - cdf_values[:-1]
+    # 3. Minimize the distance between them
+    # This forces the SHAPE to match, not just mean/var
+    loss = torch.mean((x_sorted - target_gaussian_sorted)**2)
+    # print(loss)
+    # x = x_mapped[:, 1]
+    # # min_val, max_val = x.min(), x.max()
 
-    q_gauss = q_gauss / torch.sum(q_gauss)
-    tvd = 0.5 * torch.sum(torch.abs(p_data - q_gauss))
-    # print(tvd)
-    # print('asd')
-    return tvd
+    # bin_centers = torch.linspace(-6, 6, bins, device=x.device)
+   
+    # # 2. Soft Binning (Kernel Density Estimation)
+    # # Compute distance between each point and each bin center
+    # # x: [N], centers: [B] -> distances: [N, B]
+    # distances = (x.unsqueeze(1) - bin_centers.unsqueeze(0)).pow(2)
+    
+    # # Use a Gaussian kernel to assign points to bins
+    # # sigma_bin controls how "smooth" the histogram is
+    # soft_counts = torch.exp(-distances / (2 * 0.01))
+    # p_data = soft_counts.sum(dim=0)
+    # p_data = p_data / p_data.sum() # Normalize to sum to 1
+    
+    # # 3. Target Gaussian Distribution (q)
+    # # We calculate the PDF of N(0, 1) at the bin centers
+    # normal_dist = torch.distributions.Normal(0, 1)
+    # q_gauss = torch.exp(normal_dist.log_prob(bin_centers))
+    # q_gauss = q_gauss / q_gauss.sum() # Normalize
+    
+    # # 4. KL Divergence (with epsilon for stability)
+    # eps = 1e-8
+    # loss = torch.sum(p_data * torch.log((p_data + eps) / (q_gauss + eps)))
+    return loss
+
+def loss_kl_gaussian(x_mapped):
+
+    # # Calculate statistics for the batch
+    # mu_p = 2
+    # var_p = 1
+    
+    # mu_q = torch.mean(x_mapped[:,1])
+    # var_q = torch.var(x_mapped[:,1]) + 1e-8
+
+    # # KL Divergence between two Univariate Gaussians:
+    # # KL(P||Q) = log(sigma_q / sigma_p) + (sigma_p^2 + (mu_p - mu_q)^2) / (2 * sigma_q^2) - 0.5
+    # term1 = torch.log(torch.sqrt(var_q / var_p))
+    # term2 = (var_p + (mu_p - mu_q)**2) / (2 * var_q)
+    
+    # kl = term1 + term2 - 0.5
+    x = x_mapped[:, 1]
+    
+    # Estimate parameters of Q (your data)
+    mu_q = torch.mean(x)
+    var_q = torch.var(x) + 1e-8
+    std_q = torch.sqrt(var_q)
+    print(mu_q)
+    print(var_q)
+    # Define the two distributions
+    p = torch.distributions.Normal(0, 1)
+    q = torch.distributions.Normal(mu_q, std_q)
+    
+    # Calculate KL(P || Q) - This is exactly your formula
+    # Note: Usually in VAEs we do KL(Q || P), but both work as a penalty
+    kl = torch.distributions.kl.kl_divergence(p, q)
+    print(kl)
+    print('asd')
+    return kl
+
+def loss_eigfunc(net, x_mapped, x):
+
+    def model_forward_func(x):
+        # x is a single sample of shape (2,)
+        # We unsqueeze to make it (1, 2) for the model, then squeeze the result
+        return net(x.unsqueeze(0)).squeeze(0)
+
+    dy1_dx = vmap(jacrev(model_forward_func))(x)
+    # full_jacobian = []
+
+    # for b in range(batch_size):
+    #     sample_jacobian = []
+    #     for i in range(4):
+    #         # Identify the scalar output (Sample b, Dimension i)
+    #         scalar_out = ortho_out[b, i]
+            
+    #         # Compute gradient wrt the input of that same sample
+    #         # create_graph=True if you need to optimize based on this derivative
+    #         grad = torch.autograd.grad(
+    #             outputs=scalar_out,
+    #             inputs=inputs,
+    #             grad_outputs=torch.ones_like(scalar_out),
+    #             retain_graph=True
+    #         )[0]
+            
+    #         # grad is [batch_size, 2]. We extract the gradient for sample 'b'
+    #         sample_jacobian.append(grad[b]) 
+            
+    #     # Stack the 4 dimensions for this sample: result is [4, 2]
+    #     full_jacobian.append(torch.stack(sample_jacobian))
+
+    # # Final stack: [batch_size, 4, 2]
+    # full_jacobian = torch.stack(full_jacobian)
+    
+    x_mapped = x_mapped[:,:4]
+    M = torch.matmul(x_mapped.t(), x_mapped)
+    Ml = torch.tensordot(dy1_dx[:,:-1], dy1_dx[:,:-1], dims=[(0, 2), (0, 2)])
+    Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=6) # Ml.size(-1) 
+    loss_eigs = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+    # eigs, _, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
+    # print(eigs)
+    # loss_eigs = 1 * torch.sum(eigs[1:4]**2)
+    # exit()
+    # loss_ortho = 
+    return loss_eigs

@@ -79,7 +79,13 @@ def eigen_decomposition(G0,G1,tol,r_max):
     # Compute transformed generator matrix and transformation matrix:
     U, L = compute_UL(G0, G1, tol, r_max)
     # Diagonalize L:
+    # eps = 1e-6
+    # L = L + eps * torch.eye(L.size(-1), device=L.device)
     kappa, V = torch.linalg.eigh(L)   
+    # ind = (kappa >= 0)
+
+    # kappa = kappa[ind]
+    # V = V[:, ind]
     # Transform eigenvectors back to original basis:
     V = torch.matmul(U, V)
 
@@ -101,6 +107,9 @@ def compute_UL(G0,G1,tol,r_max):
 
     """
     # Eigenvalue decomposition:
+    # eps = 1e-6
+    # G0 = G0 + eps * torch.eye(G0.size(-1), device=G0.device)
+
     s, U = torch.linalg.eigh(G0)
 
     # Sort in decreasing order
