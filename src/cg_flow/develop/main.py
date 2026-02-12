@@ -74,7 +74,7 @@ def nn_based(X, input):
     X_val = torch.tensor(X_val, device=device, dtype = torch.float64, requires_grad=True)
 
     train_data = torch.utils.data.TensorDataset(X_tr)
-    loader_train = torch.utils.data.DataLoader(train_data, batch_size = 6000)
+    loader_train = torch.utils.data.DataLoader(train_data, batch_size = 4000)
 
     if input.nnetwork == 'ff':
         net, err_tr, err_val = train(loader_train, X_val, input)
@@ -153,7 +153,7 @@ def plotting():
     plt.errorbar(np.arange(1,4), np.mean(its_gedmd,axis=1), yerr=np.std(its_gedmd,axis=1), fmt='o-', capsize=6)    
     plt.plot(np.arange(1,len(cg_res['its'])+1), cg_res['its'], 'o-')    
     plt.tight_layout()
-    plt.savefig(f'figures/lemon_eigs.png')
+    plt.savefig(f'figures/lemon_its.png')
     plt.close()
     
     # chi_ana = np.load(input.data_path+f'/lemon_chi_full.npz')
@@ -312,7 +312,7 @@ if __name__ == "__main__":
 
 
     # np.random.seed(config.seed)
-    torch.manual_seed(12)
+    torch.manual_seed(42)
     # test_lemonslice = LemonSlice(k=4, beta=input.beta)
     test_lemonslice = LemonSlice_nonsym(k=4, beta=input.beta)
     

@@ -13,28 +13,16 @@ def loss_vamp(x_mapped, x, omega, input):
     grad_outputs=torch.ones_like(x_mapped), 
     create_graph=True
     )[0]
-    # print(dy1_dx.shape)
+
     a_cg = input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2) #+ 1e-3
-    # print(a_cg.max())
-    # x_mapped = x_mapped - x_mapped.mean()
 
     M0, Ml = rf.M_RFF_Generator(x_mapped, omega, a=a_cg[None, None, :]) 
     M = torch.matmul(M0.t(), M0)
-    eigs, _, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
-    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=6) # Ml.size(-1) 
-    # print(eigs[:4])
-    # exit()
-    # print(Lr.size())
-    # exit()
-    # print(eigs[1:4])
-    # print((eigs.detach().cpu().numpy()[:4]**2).sum())
-    # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
-    # loss = torch.linalg.norm(Lr)**2/Lr.size(0) #+ torch.mean(dy1_dx**2) + 5*torch.std(dy1_dx**2)
+    eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
+    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=10) # Ml.size(-1) 
 
-    loss = 1 * torch.sum(eigs[1:4]**2) #+ torch.max(dy1_dx**2)#+ 10 * torch.std(dy1_dx**2) #+ torch.max(dy1_dx**2) # + torch.std(dy1_dx**2)/Lr.size(0) 
-    # loss2 = torch.sum(eigs**2)/Lr.size()[0]
-    # print(torch.std(dy1_dx**2))
-    # print(loss)
+    # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+    loss = torch.sum(eigs[1:4]**2)
 
     return loss
 
@@ -69,7 +57,7 @@ def loss_reg(x_mapped, x):
     # unused_var_loss = torch.mean((x_mapped[:, 1] - x[:, 1])**2)
     # print(displacement_loss)
 
-    loss = 1 * diversity_loss #+ 1 * displacement_loss # 1 * unused_var_loss
+    loss = 10 * diversity_loss #+ 1 * displacement_loss # 1 * unused_var_loss
     # print('asd')
     return loss
 
@@ -139,8 +127,8 @@ def loss_kl_gaussian(x_mapped):
     mu_q = torch.mean(x)
     var_q = torch.var(x) + 1e-8
     std_q = torch.sqrt(var_q)
-    print(mu_q)
-    print(var_q)
+    # print(mu_q)
+    # print(var_q)
     # Define the two distributions
     p = torch.distributions.Normal(0, 1)
     q = torch.distributions.Normal(mu_q, std_q)
@@ -148,8 +136,8 @@ def loss_kl_gaussian(x_mapped):
     # Calculate KL(P || Q) - This is exactly your formula
     # Note: Usually in VAEs we do KL(Q || P), but both work as a penalty
     kl = torch.distributions.kl.kl_divergence(p, q)
-    print(kl)
-    print('asd')
+    # print(kl)
+    # print('asd')
     return kl
 
 def loss_eigfunc(net, x_mapped, x):

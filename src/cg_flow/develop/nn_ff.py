@@ -45,22 +45,15 @@ def train(loader_train, X_val, input):
     # if input.pretrained_weights:
     #     net.load_state_dict(torch.load(os.path.join(input.data_path,f'best_model_{input.nnetwork}_polar.pth'),
     #                                     weights_only=True)) 
-    for layer in net:
-        if isinstance(layer, torch.nn.Linear):
-            with torch.no_grad():
-                # print(layer.weight.max())
-                # print(layer.weight.min())
-                # layer.weight = torch.randn_like(layer.weight) * 0.01
-                layer.weight.add_(torch.randn_like(layer.weight) * 1)
-    #             # print(layer.weight.max())
-    #             # print(layer.weight.min())
-                # if layer.bias is not None:
-                #     torch.nn.init.zeros_(layer.bias)
+    # for layer in net:
+    #     if isinstance(layer, torch.nn.Linear):
+    #         with torch.no_grad():
+    #             layer.weight.add_(torch.randn_like(layer.weight) * 1)
+    #             # if layer.bias is not None:
+    #             #     torch.nn.init.zeros_(layer.bias)
                 
-    # exit()
-
-    update = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=2e-5)  
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(update, factor=0.6, patience=5, min_lr=1e-6, cooldown=5) # 
+    update = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-3)  
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(update, factor=0.8, patience=10, min_lr=1e-6, cooldown=5) # 
     epochs = 100
     epoch_train_losses = []
     epoch_val_losses = []
@@ -93,7 +86,7 @@ def train(loader_train, X_val, input):
                     if input.loss == "polar":
                         loss = loss_polar(output, data)
                     elif input.loss == "vamp":
-                        loss = loss_vamp(output, data, omega=Omega, input=input) #+\
+                        loss = loss_vamp(output, data, omega=Omega, input=input) #+ loss_reg(output, data)# +\
                             # 1 * loss_variational_distance(output) #+ loss_reg(output, data)# + loss_kl_gaussian(output, data)
                     else:
                         raise ValueError(f"Unknown loss: {input.loss}")
@@ -104,21 +97,19 @@ def train(loader_train, X_val, input):
                         continue
                 loss.backward()
                 loss_list.append(loss.item())
+                torch.nn.utils.clip_grad_norm_(net.parameters(), max_norm=1.0)
                 update.step()
                 pbar_batch.set_postfix(batch_loss=f"{loss.item():.4e}")
             epoch_train_losses.append(np.mean(loss_list) if loss_list else float('nan'))
+            
             net.eval()
-            # with torch.no_grad(): 
-            # Omega = rf.sample_rff_gaussian(input.cg_dim, 200, input.rff_sigma)
-            # Omega = rf.sample_rff_gauss_periodic(input.cg_dim, 200, np.pi, 0.5, 30)
-            # X_val.requires_grad_(True)
             output_val = net(X_val)
 
             try:
                 if input.loss == "polar":
                     val_loss= loss_polar(output_val, X_val)
                 elif input.loss == "vamp":
-                    val_loss = loss_vamp(output_val, X_val, omega=Omega, input=input) #+ \
+                    val_loss = loss_vamp(output_val, X_val, omega=Omega, input=input) #+ loss_reg(output_val, X_val) #+ \
                         # 1 * loss_variational_distance(output_val) #+ loss_reg(output_val, X_val) # + loss_kl_gaussian(output_val, X_val)
                 else:
                     raise ValueError(f"Unknown loss: {input.loss}")
@@ -137,7 +128,7 @@ def train(loader_train, X_val, input):
                 current_lr = update.param_groups[0]['lr']
                 print(f"Current Learning Rate: {current_lr}") 
                 early_stopper_counter += 1
-
+                
             scheduler.step(val_loss)
             pbar_epoch.set_postfix(train=f"{epoch_train_losses[-1]:.2e}", val=f"{epoch_val_losses[-1]:.2e}")
 
