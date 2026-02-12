@@ -18,11 +18,12 @@ def loss_vamp(x_mapped, x, omega, input):
 
     M0, Ml = rf.M_RFF_Generator(x_mapped, omega, a=a_cg[None, None, :]) 
     M = torch.matmul(M0.t(), M0)
-    eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
-    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=10) # Ml.size(-1) 
-
-    # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
-    loss = torch.sum(eigs[1:4]**2)
+    
+    Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=10) # Ml.size(-1) 
+    loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+    
+    # eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
+    # loss = torch.sum(eigs[1:4]**2)
 
     return loss
 
