@@ -9,10 +9,10 @@
     "cg_dim":1,
     "full_dim": 2,
     "rff_sigma":1,
-    "rff_nfeat": 100,
+    "rff_nfeat": 300,
     "retrain": true,
-    "pretrained_weights": true,
-    "loss": "vamp",
-    "nnetwork": "ff",
+    "pretrained_weights": false,
+    "loss": "slow_fast",
+    "nnetwork": "nf",
     "hidden_size": 32
 }

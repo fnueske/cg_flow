@@ -1,29 +1,146 @@
 import torch
-import RFF_torch as rf
+import cg_flow.develop.RFF_torch as rf
 from torch.func import jacrev, vmap
 
-def loss_vamp(x_mapped, x, omega, input):
-    x_mapped = x_mapped[:,0][:, None]
+def loss_vamp(x_mapped, x, omega, input, mode_flag):
+
+    
+    x_mapped = x_mapped[:,:1]
 
     omega = torch.from_numpy(omega).to(x_mapped.device).to(x_mapped.dtype)
 
+    flag = mode_flag == 'train'
+    
     dy1_dx = torch.autograd.grad(
     outputs=x_mapped, 
     inputs=x, 
     grad_outputs=torch.ones_like(x_mapped), 
-    create_graph=True
+    create_graph=flag
     )[0]
 
-    a_cg = input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2) #+ 1e-3
+    a_cg = input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2) 
 
     M0, Ml = rf.M_RFF_Generator(x_mapped, omega, a=a_cg[None, None, :]) 
     M = torch.matmul(M0.t(), M0)
     
-    Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=10) # Ml.size(-1) 
-    loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=10) # Ml.size(-1) 
+    # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
     
-    # eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
-    # loss = torch.sum(eigs[1:4]**2)
+    eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
+    loss = torch.sum(eigs[1:4]**2)
+    # print('loss vamp:', loss)
+    return loss
+
+def loss_vamp_modified(x, net, input, mode_flag):
+    x_mapped, _, rff_lifted  = net(x)
+
+    flag = mode_flag == 'train'
+
+    dy1_dx = torch.autograd.grad(
+    outputs=x_mapped[:,:1], 
+    inputs=x, 
+    grad_outputs=torch.ones_like(x_mapped[:,:1]), 
+    create_graph=flag
+    )[0]
+
+
+    jacobian_rows = []
+
+    for i in range(rff_lifted.shape[-1]):
+
+        v = torch.zeros_like(rff_lifted)
+        v[:, i] = 1.0
+
+        # Calculate gradient of the i-th output with respect to x_mapped
+        row_grad = torch.autograd.grad(
+            outputs=rff_lifted,
+            inputs=x_mapped,
+            grad_outputs=v,
+            create_graph=flag,
+            retain_graph= flag if i==rff_lifted.shape[-1] else True,
+        )[0]
+        
+        jacobian_rows.append(row_grad)
+
+    # Stack the rows along a new dimension
+    # jacobian shape will be: [batch_size, 4, 2]
+    dr_dy = torch.stack(jacobian_rows, dim=1)[:,:,0] 
+
+    a_cg = input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2) 
+
+    ML_aux = (0.5) * torch.einsum("ir, i -> ir", dr_dy, a_cg)
+    Ml = torch.einsum('ij,ik->jk',ML_aux, dr_dy)
+
+    M = torch.matmul(rff_lifted.t(), rff_lifted)
+
+    eigs, _, _, _ = rf.eigen_decomposition(M, Ml, tol=1e-12, r_max=Ml.size(-1)) #  
+    loss = torch.sum(eigs[1:4]**2)
+
+    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=10) # Ml.size(-1) 
+    # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+
+    # print(loss)
+    return loss
+
+def loss_ind(x_mapped, x_init, F_theta, net):
+
+    z = x_mapped[:, :1]
+
+    # v = x_mapped[:, 1:]
+    rand_perm = torch.randperm(z.size(0), device=z.device)
+    # z_prime = z[rand_perm]
+    x_permuted = torch.cat([z[rand_perm], x_mapped[:, 1:]], dim=1)
+    x_preimage = net.inverse(x_permuted)
+    _, log_det_J, _ = net(x_preimage)
+    # F_theta = -compute_empirical_log_p(z, bandwidth=.1)
+    
+    r_perm = torch.norm(x_preimage, dim=1)
+    phi_perm = torch.arctan2(x_preimage[:, 1], x_preimage[:, 0])
+    potential_perm = torch.cos(4 * phi_perm) + 10 * (r_perm - 1) ** 2 + 1.0 / torch.cos(0.5 * phi_perm)
+
+    r = torch.norm(x_init, dim=1)
+    phi = torch.arctan2(x_init[:, 1], x_init[:, 0])
+    potential = torch.cos(4 * phi) + 10 * (r - 1) ** 2 + 1.0 / torch.cos(0.5 * phi)
+
+    loss = torch.norm(-potential-log_det_J+potential_perm+log_det_J[rand_perm]+F_theta[:,0]-F_theta[rand_perm,0]) / z.size(0)
+    # print('\nloss ind:', loss)
+    # exit()
+    return loss
+
+def loss_diff(x_mapped, x_init, net):
+    
+    z = x_mapped[:, :1]
+    v = x_mapped[:, 1:]
+
+
+    dy1_dx = torch.autograd.grad(
+    outputs=z, 
+    inputs=x_init, 
+    grad_outputs=torch.ones_like(z), 
+    create_graph=True
+    )[0]
+
+    a_cg = 2 * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2)
+
+    shift = torch.randint(1, z.size(0), (1,), device=z.device).item()
+    idx = (torch.arange(z.size(0), device=z.device) + shift) % z.size(0)
+    x_permuted = torch.cat([z, v[idx]], dim=1)
+    x_preimage = net.inverse(x_permuted)
+    # z1 = net(x_preimage)[0][:, :1]
+
+    dy1_dx = torch.autograd.grad(
+    outputs=z, 
+    inputs=x_preimage, 
+    grad_outputs=torch.ones_like(z), 
+    create_graph=False,
+    )[0]
+
+    a_cg_perm = 2 * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2)
+    exit()
+    loss = torch.mean((a_cg-2)*(a_cg_perm-2))
+    # loss = torch.norm(a_cg-2) / a_cg.size(0)
+    
+    # print('loss diff:', loss)
 
     return loss
 
@@ -34,17 +151,17 @@ def loss_polar(x_mapped, x):
 
     loss = torch.linalg.norm(x_mapped[:,0]-phi) #+ torch.linalg.norm(x_mapped[:,1]-r)
 
-    dy1_dx = torch.autograd.grad(
-    outputs=x_mapped[:,0], 
-    inputs=x, 
-    grad_outputs=torch.ones_like(x_mapped[:,0]), 
-    create_graph=True
-    )[0]
+    # dy1_dx = torch.autograd.grad(
+    # outputs=x_mapped[:,0], 
+    # inputs=x, 
+    # grad_outputs=torch.ones_like(x_mapped[:,0]), 
+    # create_graph=True
+    # )[0]
     # print(loss)
-    loss = loss + torch.mean(dy1_dx**2) + 0.1 * torch.std(dy1_dx**2)
+    # loss = loss + torch.mean(dy1_dx**2) + 0.1 * torch.std(dy1_dx**2)
     # print(torch.mean(dy1_dx**2))
     # print(torch.std(dy1_dx**2))
-    # print(loss)
+    # print('\n',loss)
     # exit()
     return loss
 
@@ -141,6 +258,30 @@ def loss_kl_gaussian(x_mapped):
     # print('asd')
     return kl
 
+def loss_vampnet(x_mapped, x):
+    x_mapped = x_mapped[:,0][:, None]
+
+    omega = torch.from_numpy(omega).to(x_mapped.device).to(x_mapped.dtype)
+
+    dy1_dx = torch.autograd.grad(
+    outputs=x_mapped, 
+    inputs=x, 
+    grad_outputs=torch.ones_like(x_mapped), 
+    create_graph=True
+    )[0]
+
+    a_cg = input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2) #+ 1e-3
+
+    M0, Ml = rf.M_RFF_Generator(x_mapped, omega, a=a_cg[None, None, :]) 
+    M = torch.matmul(M0.t(), M0)
+    
+    Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=10) # Ml.size(-1) 
+    loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+    
+    # eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
+    # loss = torch.sum(eigs[1:4]**2)
+    return loss 
+
 def loss_eigfunc(net, x_mapped, x):
 
     def model_forward_func(x):
@@ -186,3 +327,37 @@ def loss_eigfunc(net, x_mapped, x):
     # exit()
     # loss_ortho = 
     return loss_eigs
+
+def compute_empirical_log_p(y_k, bandwidth=0.1):
+    """
+    Acts as a 'differentiable histogram'. 
+    Estimates the log probability density of the current batch y_k.
+    
+    y_k: Tensor of shape [batch_size, k]
+    bandwidth: Float controlling the 'smoothness' of the histogram (like bin width).
+    
+    Returns: Tensor of shape [batch_size], containing log p(y_i) for each point.
+    """
+    import math
+    N, k = y_k.shape
+    
+    # 1. Compute pairwise squared distances between all points in the batch
+    # This generates an [N, N] matrix where entry [i, j] is the distance between point i and j
+    # We detach the second argument so the gradients only push the points we are evaluating,
+    # rather than collapsing the entire distribution into a single point.
+    dists_sq = torch.cdist(y_k, y_k.detach()) ** 2
+
+    # 2. Compute the Gaussian kernel (the "smooth bins")
+    # Kernel = - (distance^2) / (2 * bandwidth^2)
+    log_kernels = - dists_sq / (2 * bandwidth ** 2)
+    del dists_sq  # Free memory
+    # 3. Add the normalization constant for the Gaussian bumps
+    log_norm_constant = - (k / 2.0) * math.log(2 * torch.pi * bandwidth ** 2)
+    log_kernels = log_kernels + log_norm_constant
+    
+    # 4. Sum up the bumps using logsumexp (this is log( sum( exp() ) ), 
+    # but done in a mathematically stable way so gradients don't explode to NaN).
+    # We subtract math.log(N) to average over the N points in the batch.
+    log_p = torch.logsumexp(log_kernels, dim=1) - math.log(N)
+    
+    return log_p

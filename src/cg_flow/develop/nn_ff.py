@@ -86,7 +86,7 @@ def train(loader_train, X_val, input):
                     if input.loss == "polar":
                         loss = loss_polar(output, data)
                     elif input.loss == "vamp":
-                        loss = loss_vamp(output, data, omega=Omega, input=input) #+ loss_reg(output, data)# +\
+                        loss = loss_vamp(output, data, omega=Omega, input=input, mode_flag='train') #+ loss_reg(output, data)# +\
                             # 1 * loss_variational_distance(output) #+ loss_reg(output, data)# + loss_kl_gaussian(output, data)
                     else:
                         raise ValueError(f"Unknown loss: {input.loss}")
@@ -109,7 +109,7 @@ def train(loader_train, X_val, input):
                 if input.loss == "polar":
                     val_loss= loss_polar(output_val, X_val)
                 elif input.loss == "vamp":
-                    val_loss = loss_vamp(output_val, X_val, omega=Omega, input=input) #+ loss_reg(output_val, X_val) #+ \
+                    val_loss = loss_vamp(output_val, X_val, omega=Omega, input=input, mode_flag='val') #+ loss_reg(output_val, X_val) #+ \
                         # 1 * loss_variational_distance(output_val) #+ loss_reg(output_val, X_val) # + loss_kl_gaussian(output_val, X_val)
                 else:
                     raise ValueError(f"Unknown loss: {input.loss}")

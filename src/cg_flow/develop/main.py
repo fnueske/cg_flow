@@ -1,19 +1,23 @@
 from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib as mpl
+
 from sklearn.model_selection import train_test_split
 import torch
 import os
-from util.scriptutil import load_config
-from Lemon_Slice import LemonSlice
-from Lemon_Slice_nonsym import LemonSlice as LemonSlice_nonsym
+from cg_flow.develop.util.scriptutil import load_config
+from cg_flow.develop.Lemon_Slice import LemonSlice
+from cg_flow.develop.Lemon_Slice_nonsym import LemonSlice as LemonSlice_nonsym
 
-from data_preparation import data_loader
-import RFF as rf
-from util.pcca import _pcca_connected_isa
-from nn_ff import train
-from nn_ff_mod import train as train_mod
-from nn_cnf import cnf_init
+from cg_flow.develop.data_preparation import data_loader
+import cg_flow.develop.RFF as rf
+from cg_flow.develop.util.pcca import _pcca_connected_isa
+from cg_flow.develop.nn_ff import train
+from cg_flow.develop.nn_ff_mod import train as train_mod
+from cg_flow.develop.nn_cnf import cnf_init
+from cg_flow.develop.nn_nf import nf_init
+from cg_flow.develop.thermo.losses import compute_empirical_log_p
 
 def main():
     pass
@@ -64,7 +68,7 @@ def EDMD_analysis(data, delta, lag, nev, input):
     np.save(input.data_path+f'/lemon_nonsym_edmd_beta_{input.beta:.2f}.npy', its_edmd)
 
 def nn_based(X, input):
-    X, X_test = train_test_split(X.T, train_size=0.8)
+    X, X_test = train_test_split(X.T, train_size=0.6)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -72,14 +76,20 @@ def nn_based(X, input):
 
     X_tr = torch.tensor(X_tr,  device=device, dtype = torch.float64)
     X_val = torch.tensor(X_val, device=device, dtype = torch.float64, requires_grad=True)
-
+    batch_size = 10000
     train_data = torch.utils.data.TensorDataset(X_tr)
-    loader_train = torch.utils.data.DataLoader(train_data, batch_size = 4000)
+    loader_train = torch.utils.data.DataLoader(train_data, batch_size = batch_size)  
+    
+
 
     if input.nnetwork == 'ff':
         net, err_tr, err_val = train(loader_train, X_val, input)
     elif input.nnetwork == 'cnf':
         net, err_tr, err_val = cnf_init(loader_train, X_val, input)
+    elif input.nnetwork == 'nf':
+        val_data = torch.utils.data.TensorDataset(X_val)
+        loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size)
+        net, err_tr, err_val, Omega = nf_init(loader_train, loader_val, input, device)
     elif input.nnetwork == 'ff_mod':
         net, err_tr, err_val = train_mod(loader_train, X_val, input)
     else:
@@ -89,16 +99,90 @@ def nn_based(X, input):
                                     weights_only=True))
     X_test_torch = torch.tensor(X_test, device=device, dtype = torch.float64, requires_grad=True)
     net.eval()
-    X_test_mapped = net(X_test_torch)
-    # print(X_test_mapped.shape)
-    # exit()
-    # Omega = rf.sample_rff_gauss_periodic(input.cg_dim, input.rff_nfeat, np.pi, 1, 30) # np.pi
-    Omega = rf.sample_rff_gaussian(input.cg_dim, input.rff_nfeat, input.rff_sigma)
+    if input.nnetwork == 'nf':
+        # X_test_mapped, log_det_test, F_theta = net(X_test_torch)
+        X_test_mapped, _ = net(X_test_torch)
+        
+    else:
+        X_test_mapped = net(X_test_torch)
+    
+
+    X_test_mapped_np = X_test_mapped.cpu().detach().numpy()
+    xedges = np.linspace(X_test_mapped_np[:,0].min(),X_test_mapped_np[:,0].max(),50)
+    yedges = np.linspace(X_test_mapped_np[:,1].min(),X_test_mapped_np[:,1].max(),50)
+    H, _ = np.histogram(X_test_mapped_np[:,0], bins=xedges, density=True)  
+    V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
+    V_cg -= V_cg.min()
+    xcenters = (xedges[:-1] + xedges[1:]) / 2
+    ycenters = (yedges[:-1] + yedges[1:]) / 2
+
+    Xmesh, Ymesh = np.meshgrid(xcenters,ycenters)
+    plt.figure()
+    # levels = np.arange(0., 11, 0.5) 
+    # cc = plt.tricontourf(xcenters, ycenters, V_cg, levels=50) 
+    plt.scatter(xcenters, V_cg) 
+    
+    # plt.ylim([-6,6])
+    # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
+    #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
+    plt.xlabel('z')
+    plt.ylabel('v', rotation=0)
+    # plt.colorbar(cc)
+    # plt.title('A) Free Energy - equal masses')
+    plt.tight_layout()
+    plt.savefig(f'figures/lemon_cg_histo.png')
+    plt.close()
+
+    H, _, _ = np.histogram2d(*X_test_mapped_np.T, bins=(xedges,yedges), density=True)  
+    V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
+    V_cg -= V_cg.min()
+    plt.figure()
+    # levels = np.arange(0., 11, 0.5) 
+    cc = plt.contourf(Xmesh, Ymesh, V_cg, levels=50) 
+    plt.xlabel('z')
+    plt.ylabel('v', rotation=0)
+    plt.colorbar(cc)
+    # plt.title('A) Free Energy - equal masses')
+    plt.tight_layout()
+    plt.savefig(f'figures/lemon_cg_histo_2d.png')
+    plt.close()
+
+
+    # if input.nnetwork == 'nf':
+
+    #     plt.figure()
+    #     plt.scatter(X_test_mapped_np[:,0], F_theta.cpu().detach().numpy()[:,0]) 
+        
+    #     plt.xlabel('z')
+    #     plt.ylabel('$V_z$', rotation=0)
+    #     # plt.title('A) Free Energy - equal masses')
+    #     plt.tight_layout()
+    #     plt.savefig(f'figures/lemon_cg_kde.png')
+    #     plt.close()
+
+    #     plt.figure()
+    #     # levels = np.arange(0., 11, 0.5) 
+    #     # cc = plt.tricontourf(*X_test_mapped_np.T, F_theta.cpu().detach().numpy()[:,0], levels=50) 
+    #     cc = plt.scatter(*X_test_mapped_np.T, c=F_theta.cpu().detach().numpy()[:,0]) 
+        
+    #     # plt.ylim([-6,6])
+    #     # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
+    #     #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
+    #     plt.xlabel('z')
+    #     plt.ylabel('v', rotation=0)
+    #     plt.colorbar(cc)
+    #     # plt.title('A) Free Energy - equal masses')
+    #     plt.tight_layout()
+    #     plt.savefig(f'figures/lemon_cg_kde_2d.png')
+    #     plt.close()
+
+    # Omega = rf.sample_rff_gaussian(input.cg_dim, input.rff_nfeat, input.rff_sigma)
+
     dy1_dx = torch.autograd.grad(
-        outputs=X_test_mapped[:,0], 
+        outputs=X_test_mapped[:,:1], 
         inputs=X_test_torch, 
-        grad_outputs=torch.ones_like(X_test_mapped[:,0]), 
-        retain_graph=True
+        grad_outputs=torch.ones_like(X_test_mapped[:,:1]), 
+        create_graph=False
     )[0].detach().cpu().numpy()
 
     a_cg = (input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2))
@@ -137,21 +221,56 @@ def nn_based(X, input):
     plt.savefig(f'figures/lemon_diffusion.png')
     plt.close()
 
-def plotting():
+def plotting(input):
+
+    plot_settings = {"axes.labelsize": 20, 'xtick.labelsize':20, 'ytick.labelsize':20,  
+            'legend.fontsize':15, 'legend.loc':'upper right', 'savefig.dpi':300,
+            'axes.titlesize':20, 'axes.titlepad':10, 'font.family':'Latin Modern Math',
+            'mathtext.fontset':'stix'}  
+    mpl.rcParams.update(plot_settings)
+    
     plt.figure()
     plt.scatter(*X_full)
     plt.tight_layout()
     plt.savefig(f'figures/lemon_samples.png')
     plt.close()
 
+    xedges = np.linspace(-2,2,50)
+    yedges = np.linspace(-2,2,50)
+    H, _, _ = np.histogram2d(*X_full, bins=(xedges, yedges), density=True)  
+    V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
+    V_cg -= V_cg.min()
+    xcenters = (xedges[:-1] + xedges[1:]) / 2
+    ycenters = (yedges[:-1] + yedges[1:]) / 2
+    Xmesh, Ymesh = np.meshgrid(xcenters,ycenters)
+    plt.figure()
+    levels = np.arange(0., 11, 0.5) 
+    cc = plt.contourf(Xmesh, Ymesh, V_cg, levels=levels) # , s=1
+    plt.xlim([-2,2])
+    plt.ylim([-2,2])
+    # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
+    #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
+    plt.xlabel('x')
+    plt.ylabel('y', rotation=0)
+    plt.colorbar(cc, ticks=np.arange(0,11,1))
+    # plt.title('Free Energy')
+    plt.tight_layout()
+    plt.savefig(f'figures/lemon_samples_histo.png')
+    plt.close()
+
+
     its_edmd = np.load(input.data_path+f'/lemon_edmd_beta_{input.beta:.2f}.npy')
     its_gedmd = np.load(input.data_path+f'/lemon_gedmd_beta_{input.beta:.2f}.npy')
     cg_res = np.load(input.data_path+f'/lemon_error_{input.nnetwork}.npz')
 
     plt.figure()
-    plt.errorbar(np.arange(1,4), np.mean(its_edmd,axis=1), yerr=np.std(its_edmd,axis=1), fmt='o-', capsize=6)  
-    plt.errorbar(np.arange(1,4), np.mean(its_gedmd,axis=1), yerr=np.std(its_gedmd,axis=1), fmt='o-', capsize=6)    
-    plt.plot(np.arange(1,len(cg_res['its'])+1), cg_res['its'], 'o-')    
+    plt.errorbar(np.arange(1,4), np.mean(its_edmd,axis=1), yerr=np.std(its_edmd,axis=1), fmt='o-', capsize=6, label='EDMD - Reference')  
+    plt.errorbar(np.arange(1,4), np.mean(its_gedmd,axis=1), yerr=np.std(its_gedmd,axis=1), fmt='o-', capsize=6, label='gEDMD - Reference')    
+    plt.plot(np.arange(1,len(cg_res['its'])+1), cg_res['its'], 'o-', label='gEDMD - Learned CG Map')  
+    plt.xticks(np.arange(1,4))
+    plt.xlabel('Timescale Index')
+    plt.ylabel('Implied Timescale')
+    plt.legend()
     plt.tight_layout()
     plt.savefig(f'figures/lemon_its.png')
     plt.close()
@@ -177,8 +296,11 @@ def plotting():
     plt.plot(cg_res['err_val'], 'o-')
     plt.hlines(np.sum((1/np.mean(its_gedmd,axis=1))**2),xmin=0,xmax=len(cg_res['err_val']),colors='k')
     plt.yscale('log')
+    plt.ylabel('Loss')
+    plt.xlabel('Epoch')
+    plt.legend(['Train Loss', 'Validation Loss', 'Reference Loss'])
     plt.tight_layout()
-    plt.savefig(f'figures/lemon_loss.png')
+    plt.savefig(f'figures/lemon_loss_{input.loss}.png')
     plt.close()
 
     data = cg_res['test_data']
@@ -194,6 +316,8 @@ def plotting():
     plt.scatter(*data_mapped.T)
     # plt.scatter(*data.T)
     # plt.plot(data_mapped[:,0])
+    plt.xlabel('RC1')
+    plt.ylabel('RC2', rotation=0)
     plt.tight_layout()
     plt.savefig(f'figures/lemon_samples_cg_mapped.png')
     plt.close()
@@ -218,8 +342,8 @@ def plotting():
         plt.scatter(data[ind, 0],data[ind, 1], marker=marker[ii])     
     # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
     #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
-    # plt.xlabel('z')
-    # plt.ylabel('v', rotation=0)
+    plt.xlabel('x')
+    plt.ylabel('y', rotation=0)
     # plt.title('C) PCCA States')
     plt.tight_layout()
     plt.savefig(f'figures/lemon_pcca_cg_inversed.png')
@@ -247,11 +371,11 @@ def plotting():
     # plt.savefig(f'figures/lemon_samples_cg1.png')
     # plt.close()
 
-    plt.figure()
-    plt.scatter(X_pol_full[1,:], X_pol_full[0,:])
-    plt.tight_layout()
-    plt.savefig(f'figures/lemon_samples_pol.png')
-    plt.close()
+    # plt.figure()
+    # plt.scatter(X_pol_full[1,:], X_pol_full[0,:])
+    # plt.tight_layout()
+    # plt.savefig(f'figures/lemon_samples_pol.png')
+    # plt.close()
 
 def tests(x):
     # The timescales of the system taking only the cartesian coordinate x into account are the followings:
@@ -311,7 +435,7 @@ if __name__ == "__main__":
     input = load_config("", "setting.json")
 
 
-    # np.random.seed(config.seed)
+    # np.random.seed(42)
     torch.manual_seed(42)
     # test_lemonslice = LemonSlice(k=4, beta=input.beta)
     test_lemonslice = LemonSlice_nonsym(k=4, beta=input.beta)
@@ -331,5 +455,5 @@ if __name__ == "__main__":
     # gedmd_analysis(cg_data_full, test_ratio, input)
     # EDMD_analysis([cg_data_full[None,:]], 1, 10, 4, input)
     # tests(X_full)
-    plotting()
+    plotting(input)
 
