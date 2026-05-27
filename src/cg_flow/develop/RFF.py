@@ -1,6 +1,7 @@
 import numpy as np
 from scipy.special import iv
 from scipy.linalg import svd, eig, eigh
+from sklearn.model_selection import train_test_split
 
 def M_RFF_Generator(X, Omega, a=1.0):
     """
@@ -191,6 +192,75 @@ def spectral_analysis_edmd(Xfull, Omega, lag, nev, tol=1e-6):
     Wdata = W.T @ PhiX
 
     return d, W, Wdata
+
+def spectral_analysis_edmd_modified(Xfull, Omega, lag, nev, train_ratio, tol=1e-6):
+    """
+    Perform spectral decomposition of the Koopman operator based on finite-
+    dimensional basis set.
+
+    Parameters
+    -----------
+    Xfull, array (d, m) or [list of arrays (d, m_i)]:
+                    full data, m points in d-dimensional space
+    phi:            definition of the dictionary. This can either be a callable
+                    function that converts a d x m-dimensional input to an n x p
+                    dimensional functional time series, or a list of symbolic functions
+                    of d variables. In the latter case, the symbolic variables representing
+                    state space also need to be passed to this function.
+    lag, int:       lag time for Koopman estimation
+    nev, int:       number of eigenvalues to be retained
+    tol, float:     relative svd cutoff for whitening transformation
+    eps_ev, float:  discard all eigenvalue greater than 1.0 + eps_ev
+    train_ratio:    
+
+    Returns
+    -------
+    d, (nev,)       eigenvalues of the Koopman operator
+    W, (p, nev)     corresponding eigenvectors
+    L, (n,rp)       whitening transformation matrix
+    """
+    X, Y = split_by_lag(Xfull,lag)
+
+    X_sampled, _, Y_sampled, _ = train_test_split(X.T, Y.T, train_size=train_ratio)
+    X_sampled = X_sampled.T
+    Y_sampled = Y_sampled.T
+
+    if X_sampled.shape[1] > 1e+4:
+        batch_size = 4000
+    else:
+        batch_size = X_sampled.shape[1]
+    # Determine number of batches:
+    nbatch = int(np.ceil(X_sampled.shape[1] / batch_size))
+    PhiX = np.zeros((0, 2*Omega.shape[1]))   
+    PhiY = np.zeros((0, 2*Omega.shape[1]))   
+    for i in range(nbatch):
+        arg = np.dot(X_sampled[:, i*batch_size:(i+1)*batch_size].T, Omega)
+        M0 = np.hstack((np.cos(arg),np.sin(arg)))
+        PhiX = np.vstack((PhiX, M0))
+
+        arg = np.dot(Y_sampled[:, i*batch_size:(i+1)*batch_size].T, Omega)
+        M0 = np.hstack((np.cos(arg),np.sin(arg)))
+        PhiY = np.vstack((PhiY, M0))
+    PhiX = PhiX.T
+    PhiY = PhiY.T
+    
+    # Compute whitening transformation:
+    L, usv = whitening_transform(PhiX, tol, return_svd=True)
+    # Compute reduced matrix:
+    R = usv[2].T @ PhiY.T @ L
+    # Diagonalize:
+    d, W = eig(R)
+    # Sort and filter eigenvalues:
+    d, W = filter_ev(d, W) 
+    d = d[-nev:]
+    W = W[:, -nev:]
+    # Transform eigenvectors to full basis:
+    W = L @ W
+    # Apply to data:
+    Wdata = W.T @ PhiX
+
+    return d, W, Wdata.T
+
 
 def sample_rff_gaussian(d, p, sigma):
     """ Draw a sample from the spectral density for a Gaussian kernel.

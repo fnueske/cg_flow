@@ -6,17 +6,20 @@ import matplotlib as mpl
 from sklearn.model_selection import train_test_split
 import torch
 import os
-from cg_flow.develop.util.scriptutil import load_config
+from cg_flow.develop.util.scriptutil import load_config, load_config_pydantic
 from cg_flow.develop.Lemon_Slice import LemonSlice
 from cg_flow.develop.Lemon_Slice_nonsym import LemonSlice as LemonSlice_nonsym
 
 from cg_flow.develop.data_preparation import data_loader
 import cg_flow.develop.RFF as rf
 from cg_flow.develop.util.pcca import _pcca_connected_isa
-from cg_flow.develop.nn_ff import train
+from cg_flow.develop.nn_ff import train as train_ff
+from cg_flow.develop.nn_resnet import train as train_resnet
 from cg_flow.develop.nn_ff_mod import train as train_mod
 from cg_flow.develop.nn_cnf import cnf_init
-from cg_flow.develop.nn_nf import nf_init
+from cg_flow.develop.nn_nf import nf_init, NFMap
+from cg_flow.develop.nn_nf_rff import nf_init_rff
+
 from cg_flow.develop.thermo.losses import compute_empirical_log_p
 
 def main():
@@ -72,41 +75,62 @@ def nn_based(X, input):
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    X_tr, X_val = train_test_split(X, train_size=0.6)
+    X_tr, X_val = train_test_split(X, train_size=0.5)
 
     X_tr = torch.tensor(X_tr,  device=device, dtype = torch.float64)
     X_val = torch.tensor(X_val, device=device, dtype = torch.float64, requires_grad=True)
-    batch_size = 10000
+    batch_size = 6000
     train_data = torch.utils.data.TensorDataset(X_tr)
     loader_train = torch.utils.data.DataLoader(train_data, batch_size = batch_size)  
     
 
 
-    if input.nnetwork == 'ff':
-        net, err_tr, err_val = train(loader_train, X_val, input)
-    elif input.nnetwork == 'cnf':
+    if input.nn_params.nnetwork == 'ff':
+        net, err_tr, err_val, Omega = train_ff(loader_train, X_val, input)
+    elif input.nn_params.nnetwork == 'resnet':
+        net, err_tr, err_val, Omega = train_resnet(loader_train, X_val, input)
+    elif input.nn_params.nnetwork == 'cnf':
         net, err_tr, err_val = cnf_init(loader_train, X_val, input)
-    elif input.nnetwork == 'nf':
+        net.load_state_dict(torch.load(os.path.join(input.data_path,f'best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth'),
+                            weights_only=True))
+    elif input.nn_params.nnetwork == 'nf':
         val_data = torch.utils.data.TensorDataset(X_val)
         loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size)
         net, err_tr, err_val, Omega = nf_init(loader_train, loader_val, input, device)
-    elif input.nnetwork == 'ff_mod':
+        checkpoint = torch.load(
+            os.path.join(input.data_path, f"{input.example}_best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth"),
+            weights_only=False,
+        )
+        net.load_state_dict(checkpoint['model_state_dict'])
+        Omega = checkpoint['Omega']
+    elif input.nn_params.nnetwork == 'nf_rff':
+        val_data = torch.utils.data.TensorDataset(X_val)
+        loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size)
+        net, err_tr, err_val, Omega = nf_init_rff(loader_train, loader_val, input, device)
+        checkpoint = torch.load(
+            os.path.join(input.data_path, f"{input.example}_best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth"),
+            weights_only=False,
+        )
+        net.load_state_dict(checkpoint['model_state_dict'])
+        Omega = checkpoint['Omega']
+    elif input.nn_params.nnetwork == 'ff_mod':
         net, err_tr, err_val = train_mod(loader_train, X_val, input)
+        net.load_state_dict(torch.load(os.path.join(input.data_path,f'best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth'),
+                            weights_only=True))
     else:
-        raise ValueError(f"Unknown neural network: {input.nnetwork}")
+        raise ValueError(f"Unknown neural network: {input.nn_params.nnetwork}")
 
-    net.load_state_dict(torch.load(os.path.join(input.data_path,f'best_model_{input.nnetwork}_{input.loss}.pth'),
-                                    weights_only=True))
+
     X_test_torch = torch.tensor(X_test, device=device, dtype = torch.float64, requires_grad=True)
     net.eval()
-    if input.nnetwork == 'nf':
+    if input.nn_params.nnetwork == 'nf':
         # X_test_mapped, log_det_test, F_theta = net(X_test_torch)
         X_test_mapped, _ = net(X_test_torch)
-        
+    elif input.nn_params.nnetwork == 'nf_rff':
+        X_test_mapped, _, _ = net(X_test_torch)
     else:
         X_test_mapped = net(X_test_torch)
     
-
     X_test_mapped_np = X_test_mapped.cpu().detach().numpy()
     xedges = np.linspace(X_test_mapped_np[:,0].min(),X_test_mapped_np[:,0].max(),50)
     yedges = np.linspace(X_test_mapped_np[:,1].min(),X_test_mapped_np[:,1].max(),50)
@@ -148,10 +172,12 @@ def nn_based(X, input):
     plt.close()
 
 
-    # if input.nnetwork == 'nf':
+    # if input.nn_params.nnetwork == 'nf':
+    #     # F_theta = F_theta.cpu().detach().numpy()[::10,0]
+    #     F_theta = -compute_empirical_log_p(X_test_mapped[::10,:1], bandwidth=.1).cpu().detach().numpy()
 
     #     plt.figure()
-    #     plt.scatter(X_test_mapped_np[:,0], F_theta.cpu().detach().numpy()[:,0]) 
+    #     plt.scatter(X_test_mapped_np[::10,0], F_theta) 
         
     #     plt.xlabel('z')
     #     plt.ylabel('$V_z$', rotation=0)
@@ -163,7 +189,7 @@ def nn_based(X, input):
     #     plt.figure()
     #     # levels = np.arange(0., 11, 0.5) 
     #     # cc = plt.tricontourf(*X_test_mapped_np.T, F_theta.cpu().detach().numpy()[:,0], levels=50) 
-    #     cc = plt.scatter(*X_test_mapped_np.T, c=F_theta.cpu().detach().numpy()[:,0]) 
+    #     cc = plt.scatter(*X_test_mapped_np[::10].T, c=F_theta) 
         
     #     # plt.ylim([-6,6])
     #     # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
@@ -176,7 +202,7 @@ def nn_based(X, input):
     #     plt.savefig(f'figures/lemon_cg_kde_2d.png')
     #     plt.close()
 
-    # Omega = rf.sample_rff_gaussian(input.cg_dim, input.rff_nfeat, input.rff_sigma)
+    Omega = rf.sample_rff_gaussian(input.slow_cg_dim, input.rff_nfeat, input.rff_sigma)
 
     dy1_dx = torch.autograd.grad(
         outputs=X_test_mapped[:,:1], 
@@ -185,7 +211,7 @@ def nn_based(X, input):
         create_graph=False
     )[0].detach().cpu().numpy()
 
-    a_cg = (input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2))
+    a_cg = (input.lemon_params.diff_const/input.lemon_params.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2))
     print(a_cg.max())
     print(a_cg.min())
     print(a_cg.mean())
@@ -196,6 +222,7 @@ def nn_based(X, input):
     M0, Ml = rf.M_RFF_Generator(x.T, Omega, a=a_cg[None, None, :])# 
     M = M0.T @ M0
     eig_vals, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
+    print(eig_vals[:7])
     print(1/eig_vals[1:4])
 
     W = M0 @ W
@@ -204,7 +231,7 @@ def nn_based(X, input):
     print(f'Number of clusters: {n_clusters}')
     chi, _ = _pcca_connected_isa(W[:, :n_clusters], n_clusters=n_clusters)
     # chi = None
-    np.savez(input.data_path+f'/lemon_error_{input.nnetwork}.npz', err_tr=err_tr,
+    np.savez(input.data_path+f'/lemon_error_{input.nn_params.nnetwork}.npz', err_tr=err_tr,
               err_val=err_val, test_data=X_test, test_data_mapped=X_test_mapped.detach().cpu().numpy(), 
               chi=chi, its=1/eig_vals[1:4])
     
@@ -259,9 +286,9 @@ def plotting(input):
     plt.close()
 
 
-    its_edmd = np.load(input.data_path+f'/lemon_edmd_beta_{input.beta:.2f}.npy')
-    its_gedmd = np.load(input.data_path+f'/lemon_gedmd_beta_{input.beta:.2f}.npy')
-    cg_res = np.load(input.data_path+f'/lemon_error_{input.nnetwork}.npz')
+    its_edmd = np.load(input.data_path+f'/{input.example}_edmd_beta_{input.lemon_params.beta:.2f}.npy')
+    its_gedmd = np.load(input.data_path+f'/{input.example}_gedmd_beta_{input.lemon_params.beta:.2f}.npy')
+    cg_res = np.load(input.data_path+f'/{input.example}_error_{input.nn_params.nnetwork}.npz')
 
     plt.figure()
     plt.errorbar(np.arange(1,4), np.mean(its_edmd,axis=1), yerr=np.std(its_edmd,axis=1), fmt='o-', capsize=6, label='EDMD - Reference')  
@@ -300,7 +327,7 @@ def plotting(input):
     plt.xlabel('Epoch')
     plt.legend(['Train Loss', 'Validation Loss', 'Reference Loss'])
     plt.tight_layout()
-    plt.savefig(f'figures/lemon_loss_{input.loss}.png')
+    plt.savefig(f'figures/lemon_loss_{input.nn_params.loss}.png')
     plt.close()
 
     data = cg_res['test_data']
@@ -337,8 +364,9 @@ def plotting(input):
     
     plt.figure()
     marker = ['o', '^', '*', 's']
+    pcca_tol = 0.7
     for ii in range(cg_res['chi'].shape[1]):
-        ind = np.where(cg_res['chi'][:,ii] >= 0.9)[0]
+        ind = np.where(cg_res['chi'][:,ii] >= pcca_tol)[0]
         plt.scatter(data[ind, 0],data[ind, 1], marker=marker[ii])     
     # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
     #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
@@ -352,7 +380,7 @@ def plotting(input):
     plt.figure()
     marker = ['o', '^', '*', 's']
     for ii in range(cg_res['chi'].shape[1]):
-        ind = np.where(cg_res['chi'][:,ii] >= 0.7)[0]
+        ind = np.where(cg_res['chi'][:,ii] >= pcca_tol)[0]
         plt.scatter(data_mapped[ind, 0],data_mapped[ind, 1], marker=marker[ii]) 
         # plt.scatter(ind, data_mapped[ind, 0], marker=marker[ii])     
     
@@ -371,59 +399,78 @@ def plotting(input):
     # plt.savefig(f'figures/lemon_samples_cg1.png')
     # plt.close()
 
-    # plt.figure()
-    # plt.scatter(X_pol_full[1,:], X_pol_full[0,:])
-    # plt.tight_layout()
-    # plt.savefig(f'figures/lemon_samples_pol.png')
-    # plt.close()
-
-def tests(x):
-    # The timescales of the system taking only the cartesian coordinate x into account are the followings:
-    # [1.22391766 0.07435593 0.05524564]
-    Omega = rf.sample_rff_gaussian(input.cg_dim, input.rff_nfeat, input.rff_sigma)
-    # Omega = rf.sample_rff_gauss_periodic(input.cg_dim, input.rff_nfeat, np.pi, 1, 30) # np.pi
-
-    M0, Ml = rf.M_RFF_Generator(x[0,:][None,:], Omega, a=2)# 
-    M = M0.T @ M0
-    print(M[:2,:2])
-
-    eig_vals, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
-    print(1/eig_vals[1:4])
-    print(Omega[0,:5])
-    import RFF_torch 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-    x = torch.tensor(x[0,:][:,None],  device=device, dtype = torch.float64)
-    omega = torch.from_numpy(Omega).to(x.device).to(x.dtype)
-    print(omega[0,:5].cpu().numpy())
-
-    M0, Ml = RFF_torch.M_RFF_Generator(x, omega, a=2) 
-    M = torch.matmul(M0.t(), M0)
-    print(M[:2,:2].cpu().numpy())
-    eigs, _, _, Lr = RFF_torch.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
-    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=6) # Ml.size(-1) 
-    print(1/eigs[1:4].cpu().numpy())
-
-    exit()
-    W = M0 @ W
-    W[:, 0] = np.mean(W[:, 0])
-    n_clusters = min(4,Lr.shape[1])
-    print(f'Number of clusters: {n_clusters}')
-    chi, _ = _pcca_connected_isa(W[:, :n_clusters], n_clusters=n_clusters)
-
     plt.figure()
-    marker = ['o', '^', '*', 's']
-    for ii in range(chi.shape[1]):
-        ind = np.where(chi[:,ii] >= 0.8)[0]
-        plt.scatter(x[0, ind],x[1, ind], marker=marker[ii])     
-    # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
-    #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
-    # plt.xlabel('z')
-    # plt.ylabel('v', rotation=0)
-    # plt.title('C) PCCA States')
+    plt.scatter(X_pol_full[0,:], X_pol_full[1,:])
     plt.tight_layout()
-    plt.savefig(f'figures/lemon_pcca_cg_inversed.png')
+    plt.savefig(f'figures/lemon_samples_pol.png')
     plt.close()
+
+def tests(x, input):
+    x, _ = train_test_split(x.T, train_size=0.2)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    x_torch = torch.tensor(x, device=device, dtype = torch.float64, requires_grad=True)
+    net = NFMap(d=input.cg_dim, n_clusters=input.n_clusters, n_layers=input.nn_params.n_layers, hidden_dim=input.nn_params.hidden_size).to(device).double()
+
+    for i in range(input.nn_params.epochs):
+        checkpoint = torch.load(
+                os.path.join(input.data_path, f"checkpoints/{input.example}/model_{input.nn_params.nnetwork}_{input.nn_params.loss}_epoch{i}.pth"),
+                weights_only=False,
+        )
+        net.load_state_dict(checkpoint['model_state_dict'])
+        # Omega = checkpoint['Omega']
+
+        x_mapped, _ = net(x_torch)
+
+        plt.figure()
+        plt.scatter(*x_mapped.cpu().detach().numpy().T)
+        plt.tight_layout()
+        plt.savefig(f'figures/checkpoints/{input.example}/epoch{i}.png')
+        plt.close()
+    # # Omega = rf.sample_rff_gaussian(input.cg_dim, input.rff_nfeat, input.rff_sigma)
+    # # Omega = rf.sample_rff_gauss_periodic(input.cg_dim, input.rff_nfeat, np.pi, 1, 30) # np.pi
+
+    # M0, Ml = rf.M_RFF_Generator(x[0,:][None,:], Omega, a=2)# 
+    # M = M0.T @ M0
+    # print(M[:2,:2])
+
+    # eig_vals, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
+    # print(1/eig_vals[1:4])
+    # print(Omega[0,:5])
+    # import RFF_torch 
+    # device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    # x = torch.tensor(x[0,:][:,None],  device=device, dtype = torch.float64)
+    # omega = torch.from_numpy(Omega).to(x.device).to(x.dtype)
+    # print(omega[0,:5].cpu().numpy())
+
+    # M0, Ml = RFF_torch.M_RFF_Generator(x, omega, a=2) 
+    # M = torch.matmul(M0.t(), M0)
+    # print(M[:2,:2].cpu().numpy())
+    # eigs, _, _, Lr = RFF_torch.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
+    # # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=6) # Ml.size(-1) 
+    # print(1/eigs[1:4].cpu().numpy())
+
+    # exit()
+    # W = M0 @ W
+    # W[:, 0] = np.mean(W[:, 0])
+    # n_clusters = min(4,Lr.shape[1])
+    # print(f'Number of clusters: {n_clusters}')
+    # chi, _ = _pcca_connected_isa(W[:, :n_clusters], n_clusters=n_clusters)
+
+    # plt.figure()
+    # marker = ['o', '^', '*', 's']
+    # for ii in range(chi.shape[1]):
+    #     ind = np.where(chi[:,ii] >= 0.8)[0]
+    #     plt.scatter(x[0, ind],x[1, ind], marker=marker[ii])     
+    # # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
+    # #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
+    # # plt.xlabel('z')
+    # # plt.ylabel('v', rotation=0)
+    # # plt.title('C) PCCA States')
+    # plt.tight_layout()
+    # plt.savefig(f'figures/lemon_pcca_cg_inversed.png')
+    # plt.close()
 
 
 if __name__ == "__main__":
@@ -432,13 +479,15 @@ if __name__ == "__main__":
     Path(cwd/"figures/").mkdir(parents=True, exist_ok=True)
     Path(cwd/"results/").mkdir(parents=True, exist_ok=True)
 
-    input = load_config("", "setting.json")
+    input = load_config_pydantic('setting.json')
+
+    # input = load_config("", "setting.json")
 
 
     # np.random.seed(42)
     torch.manual_seed(42)
     # test_lemonslice = LemonSlice(k=4, beta=input.beta)
-    test_lemonslice = LemonSlice_nonsym(k=4, beta=input.beta)
+    test_lemonslice = LemonSlice_nonsym(k=4, beta=input.lemon_params.beta)
     
     # a = np.array([[1,1,5],[1,2,0],[5,0,3]])
 
@@ -450,10 +499,11 @@ if __name__ == "__main__":
     # exit()
     # Generating or loading data 
     X_full, X_pol_full, cg_data_full, test_ratio = data_loader(test_lemonslice, input)
+    # X_pol_full = X_pol_full[::-1]
     nn_based(X_full, input)
     # main()
     # gedmd_analysis(cg_data_full, test_ratio, input)
     # EDMD_analysis([cg_data_full[None,:]], 1, 10, 4, input)
-    # tests(X_full)
+    # tests(X_full, input)
     plotting(input)
 

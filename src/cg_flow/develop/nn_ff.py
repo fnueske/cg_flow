@@ -18,19 +18,20 @@ def train(loader_train, X_val, input):
 
     ## Define network, loss function and update algorithm
     net = nn.Sequential(
-                        nn.Linear(2,input.hidden_size),
-                        nn.LayerNorm(input.hidden_size),
-                        nn.SiLU(),
-                        nn.Linear(input.hidden_size,input.hidden_size),
-                        nn.LayerNorm(input.hidden_size),
-                        nn.SiLU(),
-                        nn.Linear(input.hidden_size,input.hidden_size),
-                        nn.LayerNorm(input.hidden_size),
-                        nn.SiLU(),
-                        nn.Linear(input.hidden_size,input.hidden_size),
-                        nn.LayerNorm(input.hidden_size),
-                        nn.SiLU(),
-                        nn.Linear(input.hidden_size,2))
+            nn.Linear(2,input.hidden_size),
+            nn.LayerNorm(input.hidden_size),
+            nn.SiLU(),
+            nn.Linear(input.hidden_size,input.hidden_size),
+            nn.LayerNorm(input.hidden_size),
+            nn.SiLU(),
+            nn.Linear(input.hidden_size,input.hidden_size),
+            nn.LayerNorm(input.hidden_size),
+            nn.SiLU(),
+            nn.Linear(input.hidden_size,input.hidden_size),
+            nn.LayerNorm(input.hidden_size),
+            nn.SiLU(),
+            nn.Linear(input.hidden_size,2)
+            )
 
     net.to(X_val.device).double() # , torch.float64
 
@@ -52,12 +53,14 @@ def train(loader_train, X_val, input):
     #             # if layer.bias is not None:
     #             #     torch.nn.init.zeros_(layer.bias)
                 
-    update = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-3)  
-    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(update, factor=0.8, patience=10, min_lr=1e-6, cooldown=5) # 
-    epochs = 100
+    update = torch.optim.Adam(net.parameters(), lr=1e-3) # , weight_decay=1e-3  
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(update, 
+                factor=0.5, patience=5, min_lr=1e-6, cooldown=5) 
+    epochs = 50
     epoch_train_losses = []
     epoch_val_losses = []
     best_val_loss = float('inf')
+    Omega = rf.sample_rff_gaussian(input.cg_dim, input.rff_nfeat, input.rff_sigma)
 
     if input.retrain:
         ## Trainings Loop
@@ -74,8 +77,7 @@ def train(loader_train, X_val, input):
                 break
             net.train()
             loss_list = []
-            Omega = rf.sample_rff_gaussian(input.cg_dim, input.rff_nfeat, input.rff_sigma)
-            # Omega = rf.sample_rff_gauss_periodic(input.cg_dim, input.rff_nfeat, np.pi, 1, 30)
+
             pbar_batch = tqdm(loader_train, desc=f"Epoch {i+1}", leave=False) 
             for data_batch in pbar_batch: 
                 update.zero_grad()
@@ -118,9 +120,16 @@ def train(loader_train, X_val, input):
                 nan_counter += 1
                 val_loss = torch.tensor(float('nan'), requires_grad=True).to(X_val.device)
             epoch_val_losses.append(val_loss.item())
+
             if epoch_val_losses[-1] < best_val_loss and not np.isnan(epoch_val_losses[-1]) and epoch_val_losses[-1]>1e-6:
                 best_val_loss = epoch_val_losses[-1]
-                torch.save(net.state_dict(), os.path.join(input.data_path, f'best_model_{input.nnetwork}_{input.loss}.pth'))
+                # torch.save(
+                #     {
+                #         'model_state_dict': net.state_dict(),
+                #         'Omega': Omega,
+                #     },
+                #     os.path.join(input.data_path, f"best_model_{input.nnetwork}_{input.loss}.pth"),
+                # )
                 print(f'\n epoch:{i}')
                 early_stopper_counter = 0
             
@@ -129,14 +138,24 @@ def train(loader_train, X_val, input):
                 print(f"Current Learning Rate: {current_lr}") 
                 early_stopper_counter += 1
                 
-            scheduler.step(val_loss)
+            scheduler.step(val_loss.detach())
             pbar_epoch.set_postfix(train=f"{epoch_train_losses[-1]:.2e}", val=f"{epoch_val_losses[-1]:.2e}")
-
+        torch.save(
+            {
+                'model_state_dict': net.state_dict(),
+                'Omega': Omega,
+            },
+            os.path.join(input.data_path, f"best_model_{input.nnetwork}_{input.loss}.pth"),
+        )
     else:
-        net.load_state_dict(torch.load(os.path.join(input.data_path,f'best_model_{input.nnetwork}_{input.loss}.pth'),
-                                        weights_only=True))
+        checkpoint = torch.load(
+            os.path.join(input.data_path, f"best_model_{input.nnetwork}_{input.loss}.pth"),
+            weights_only=False,
+        )
+        net.load_state_dict(checkpoint['model_state_dict'])
+        Omega = checkpoint['Omega']
         cg_res = np.load(input.data_path+f'/lemon_error_{input.nnetwork}.npz')
         epoch_train_losses = cg_res['err_tr']
         epoch_val_losses = cg_res['err_val']
 
-    return net, epoch_train_losses, epoch_val_losses
+    return net, epoch_train_losses, epoch_val_losses, Omega

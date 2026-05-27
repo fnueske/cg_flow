@@ -31,7 +31,7 @@ def M_RFF_Generator(X, Omega, a=1.0):
     arg = torch.matmul(X, Omega)
     M = torch.cat([torch.cos(arg), torch.sin(arg)],dim=1) 
 
-    if isinstance(a, float) or isinstance(a, int):
+    if isinstance(a, torch.Tensor) and a.dim() == 0:
         DV = torch.cat([torch.einsum("ij, gj -> ijg", Omega, -torch.sin(arg)),torch.einsum("ij, gj -> ijg", Omega, torch.cos(arg))],dim=1)
         ML_aux = (0.5) * DV * a
         ML = torch.tensordot(ML_aux, DV, dims=[(0, 2), (0, 2)])
@@ -42,7 +42,7 @@ def M_RFF_Generator(X, Omega, a=1.0):
 
     return M, ML
 
-def eigen_decomposition_simplified(G0,G1,tol,r_max):
+def eigen_decomposition_simplified(G0,G1,tol,r_max,r_min):
     """
     Compute eigenvalues and eigenvectors of the generator matrix.
 
@@ -56,11 +56,11 @@ def eigen_decomposition_simplified(G0,G1,tol,r_max):
 
     """
     # Compute transformed generator matrix and transformation matrix:
-    _, L = compute_UL(G0, G1, tol, r_max)
+    _, L = compute_UL(G0, G1, tol, r_max, r_min)
 
     return L
 
-def eigen_decomposition(G0,G1,tol,r_max):
+def eigen_decomposition(G0,G1,tol,r_max,r_min):
     """
     Compute eigenvalues and eigenvectors of the generator matrix.
 
@@ -77,7 +77,7 @@ def eigen_decomposition(G0,G1,tol,r_max):
 
     """
     # Compute transformed generator matrix and transformation matrix:
-    U, L = compute_UL(G0, G1, tol, r_max)
+    U, L = compute_UL(G0, G1, tol, r_max, r_min)
     # Diagonalize L:
     # eps = 1e-6
     # L = L + eps * torch.eye(L.size(-1), device=L.device)
@@ -91,7 +91,7 @@ def eigen_decomposition(G0,G1,tol,r_max):
 
     return kappa, V, U, L
 
-def compute_UL(G0,G1,tol,r_max):
+def compute_UL(G0,G1,tol,r_max,r_min):
     """
     Compute transformation U to orthonormal basis and generator matrix L.
 
@@ -122,7 +122,7 @@ def compute_UL(G0,G1,tol,r_max):
     s = s[ind]
     U = U[:, ind]
 
-    r = min(U.size(1), r_max) # ROM size
+    r = max(min(U.size(1), r_max), r_min) # ROM size
     U = U[:,:r]
     s = s[:r]
 

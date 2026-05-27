@@ -1,7 +1,7 @@
 import os
 import json
 import argparse
-
+from pydantic import BaseModel
 import numpy as np
 
 import torch
@@ -118,6 +118,57 @@ def load_config(path: str, filename: str) -> argparse.Namespace:
     for key, value in settings.items():
         parser.add_argument(f'--{key}', type=type(value), default=value)
     return parser.parse_args()
+
+def load_config_pydantic(path:str):
+
+    class LemonSliceExample(BaseModel):
+        lemon_ratio: float = 1.062
+        diff_const: float = 2.0
+        beta: float = 1.0
+        new_data: bool = False
+        pretrained_weights: bool
+
+    class ChignolinExample(BaseModel):
+        diff_const: float = 2.0
+
+    class NTL9Example(BaseModel):
+        diff_const: float = 2.0
+    
+    class NeuralNetworkParams(BaseModel):
+        retrain: bool
+        loss: str
+        nnetwork: str
+        hidden_size: int = 32
+        epochs: int
+        initial_lr: float
+        n_layers: int = 8
+        batch_size: int
+
+    class Parameters(BaseModel):
+        data_path: str
+        dt: float
+        cg_dim: int
+        slow_cg_dim: int
+        n_clusters: int
+        rff_sigma: float = 1
+        rff_nfeat: int
+        order_swapped: bool
+        example: str
+        
+        nn_params: NeuralNetworkParams
+        lemon_params: LemonSliceExample
+        cln_params: ChignolinExample
+        ntl9_params: NTL9Example
+
+    settings = json.load(open(path, 'r'))
+
+    params = Parameters.model_validate(settings)
+    if params.cg_dim < params.slow_cg_dim:
+        raise ValueError("slow_cg_dim cannot be larger than cg_dim")
+    return params
+
+
+    
 
 
 def save_config(config: argparse.Namespace):

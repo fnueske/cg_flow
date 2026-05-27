@@ -2,47 +2,80 @@ import torch
 import cg_flow.develop.RFF_torch as rf
 from torch.func import jacrev, vmap
 
-def loss_vamp(x_mapped, x, omega, input, mode_flag):
+def loss_vamp(x_mapped, x, omega, diff_traj, input, mode_flag): # lambda_weight
 
-    
-    x_mapped = x_mapped[:,:1]
+    x_mapped = x_mapped[:,:input.slow_cg_dim]
 
     omega = torch.from_numpy(omega).to(x_mapped.device).to(x_mapped.dtype)
 
     flag = mode_flag == 'train'
     
-    dy1_dx = torch.autograd.grad(
-    outputs=x_mapped, 
-    inputs=x, 
-    grad_outputs=torch.ones_like(x_mapped), 
-    create_graph=flag
-    )[0]
+    # dy1_dx = torch.autograd.grad(
+    # outputs=x_mapped, 
+    # inputs=x, 
+    # grad_outputs=torch.ones_like(x_mapped), 
+    # create_graph=flag
+    # )[0]
 
-    a_cg = input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2) 
+    jacobians = torch.zeros((*x.shape,input.slow_cg_dim),device=x.device, dtype=x.dtype)
 
-    M0, Ml = rf.M_RFF_Generator(x_mapped, omega, a=a_cg[None, None, :]) 
+    for i in range(input.slow_cg_dim):
+
+        v = torch.zeros_like(x_mapped)
+        v[:, i] = 1.0
+
+        # Calculate gradient of the i-th output with respect to x_mapped
+        row_grad = torch.autograd.grad(
+            outputs=x_mapped,
+            inputs=x,
+            grad_outputs=v,
+            create_graph=flag,
+            retain_graph= flag if i==x_mapped.shape[-1] else True,
+        )[0]
+        
+        jacobians[:,:,i] = row_grad
+
+    jacobians = torch.squeeze(jacobians)
+    # print(jacobians.shape)
+
+    if input.example == "lemon":
+        a_cg = input.lemon_params.diff_const/input.lemon_params.beta * (jacobians[:,0]**2 + jacobians[:,1]**2) 
+        a_cg = a_cg[None, None, :]
+    elif input.example == "cln":
+        # diff_aux = torch.einsum("gijk, gkl -> gijl", diff_traj, jacobians)
+        # a_cg = input.cln_params.diff_const * torch.einsum("gijk, gijl -> gkl", diff_aux, diff_aux)
+
+        a_cg_aux = input.cln_params.diff_const * torch.einsum("ijl, ijk -> ikl", diff_traj, jacobians)
+        a_cg = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
+        a_cg = a_cg.permute(1,2,0)
+    # a_cg = (torch.mean(a_cg[0,0]) + torch.mean(a_cg[1,1]))/2
+
+    M0, Ml = rf.M_RFF_Generator(x_mapped, omega, a=a_cg) 
     M = torch.matmul(M0.t(), M0)
     
-    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=10) # Ml.size(-1) 
-    # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+    Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=2*input.n_clusters, r_min=input.n_clusters)
+    loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
     
-    eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #  
-    loss = torch.sum(eigs[1:4]**2)
+    # eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1), r_min=input.n_clusters) #  
+    # loss = torch.sum(eigs[1:input.n_clusters]**2) #+ lambda_weight * torch.norm(dy1_dx)
+
+    # print(torch.norm(dy1_dx))
     # print('loss vamp:', loss)
     return loss
 
 def loss_vamp_modified(x, net, input, mode_flag):
+    print('This method has not fully updated yet according to the new json formatting!')
+    exit()
     x_mapped, _, rff_lifted  = net(x)
 
     flag = mode_flag == 'train'
 
     dy1_dx = torch.autograd.grad(
-    outputs=x_mapped[:,:1], 
+    outputs=x_mapped[:,:input.slow_cg_dim], 
     inputs=x, 
-    grad_outputs=torch.ones_like(x_mapped[:,:1]), 
+    grad_outputs=torch.ones_like(x_mapped[:,:input.slow_cg_dim]), 
     create_graph=flag
     )[0]
-
 
     jacobian_rows = []
 
@@ -63,7 +96,6 @@ def loss_vamp_modified(x, net, input, mode_flag):
         jacobian_rows.append(row_grad)
 
     # Stack the rows along a new dimension
-    # jacobian shape will be: [batch_size, 4, 2]
     dr_dy = torch.stack(jacobian_rows, dim=1)[:,:,0] 
 
     a_cg = input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2) 
@@ -73,44 +105,71 @@ def loss_vamp_modified(x, net, input, mode_flag):
 
     M = torch.matmul(rff_lifted.t(), rff_lifted)
 
-    eigs, _, _, _ = rf.eigen_decomposition(M, Ml, tol=1e-12, r_max=Ml.size(-1)) #  
+    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-12, r_max=12) # Ml.size(-1) 
+    # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+
+    eigs, _, _, _ = rf.eigen_decomposition(M, Ml, tol=1e-10, r_max=Ml.size(-1)) 
     loss = torch.sum(eigs[1:4]**2)
 
-    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=10) # Ml.size(-1) 
-    # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
 
     # print(loss)
     return loss
 
-def loss_ind(x_mapped, x_init, F_theta, net):
+def loss_ind(x_mapped, x_init, net, input):
+    if input.example == "cln":
+        print('The independence loss has not yet implemented for Chignolin!')
+        exit()
+    subsampling_rate = 10
+    x_mapped, log_det_J = net(x_init[::subsampling_rate])
 
-    z = x_mapped[:, :1]
+    rand_perm = torch.randperm(x_mapped.size(0), device=x_mapped.device)
+    x_permuted = torch.cat([x_mapped[rand_perm,:input.slow_cg_dim], x_mapped[:, input.slow_cg_dim:]], dim=1)
+    x_preimage, log_det_J_perm = net.inverse(x_permuted)
+    log_det_J_perm = -log_det_J_perm # log_det_J of forward pass of net(x_preimage) is inversed-sign 
+                                     # of log_det_J of inverse net.inverse()
+    # print(abs(log_det_J_perm).max())
+    # import matplotlib.pyplot as plt
+    # plt.figure()
+    # plt.scatter(*x_init.cpu().detach().numpy()[::subsampling_rate].T)
+    # plt.scatter(*x_preimage.cpu().detach().numpy().T)
+    # plt.savefig(f'figures/lemon_test.png')
+    # plt.close()
+    # exit()
 
-    # v = x_mapped[:, 1:]
-    rand_perm = torch.randperm(z.size(0), device=z.device)
-    # z_prime = z[rand_perm]
-    x_permuted = torch.cat([z[rand_perm], x_mapped[:, 1:]], dim=1)
-    x_preimage = net.inverse(x_permuted)
-    _, log_det_J, _ = net(x_preimage)
-    # F_theta = -compute_empirical_log_p(z, bandwidth=.1)
-    
+    F_theta = -compute_empirical_log_p(x_mapped[:, :input.slow_cg_dim], input, bandwidth=.1)
+
     r_perm = torch.norm(x_preimage, dim=1)
     phi_perm = torch.arctan2(x_preimage[:, 1], x_preimage[:, 0])
     potential_perm = torch.cos(4 * phi_perm) + 10 * (r_perm - 1) ** 2 + 1.0 / torch.cos(0.5 * phi_perm)
 
-    r = torch.norm(x_init, dim=1)
-    phi = torch.arctan2(x_init[:, 1], x_init[:, 0])
+    r = torch.norm(x_init[::subsampling_rate], dim=1)
+    phi = torch.arctan2(x_init[::subsampling_rate, 1], x_init[::subsampling_rate, 0])
     potential = torch.cos(4 * phi) + 10 * (r - 1) ** 2 + 1.0 / torch.cos(0.5 * phi)
 
-    loss = torch.norm(-potential-log_det_J+potential_perm+log_det_J[rand_perm]+F_theta[:,0]-F_theta[rand_perm,0]) / z.size(0)
+    # potential_perm = torch.cos(4 * x_preimage[:,1]) + 10 * (x_preimage[:,0] - 1) ** 2 + 1.0 / torch.cos(0.5 * x_preimage[:,1])
+    # potential = torch.cos(4 * x_init[::subsampling_rate,1]) + 10 * (x_init[::subsampling_rate,0] - 1) ** 2 + 1.0 / torch.cos(0.5 * x_init[::subsampling_rate,1])
+    # print(abs(potential).max())
+    # print(abs(potential_perm).max())
+    # print(abs(log_det_J).max())
+    # print(abs(log_det_J_perm).max())
+    # print(abs(F_theta).max())
+    # print(x_preimage[torch.argmax(abs(potential_perm))])
+    # print(x_init[torch.argmax(abs(potential))])
+    # print('asd')
+    # exit()
+
+    # loss = torch.norm(-potential-log_det_J+potential_perm+log_det_J[rand_perm]+F_theta[:,0]-F_theta[rand_perm,0]) / z.size(0)
+    loss = torch.norm((-potential-log_det_J)+(potential_perm+log_det_J_perm)+(F_theta-F_theta[rand_perm])) #/ x_mapped.size(0)
     # print('\nloss ind:', loss)
     # exit()
     return loss
 
 def loss_diff(x_mapped, x_init, net):
-    
-    z = x_mapped[:, :1]
-    v = x_mapped[:, 1:]
+    if input.example == "cln":
+        print('The independence loss has not yet implemented for Chignolin!')
+        exit()
+    z = x_mapped[:, :input.slow_cg_dim]
+    v = x_mapped[:, input.slow_cg_dim:]
 
 
     dy1_dx = torch.autograd.grad(
@@ -145,27 +204,18 @@ def loss_diff(x_mapped, x_init, net):
     return loss
 
 def loss_polar(x_mapped, x):
-    # x_mapped = x_mapped[:,0]
+    if input.example == "cln":
+        print('This loss only works for LemonSlice example!')
+        exit()
     phi = torch.arctan2(x[:,1], x[:,0])
     # r = torch.sqrt(x[:,0] ** 2 + x[:,1] ** 2)
 
-    loss = torch.linalg.norm(x_mapped[:,0]-phi) #+ torch.linalg.norm(x_mapped[:,1]-r)
+    loss = torch.linalg.norm(x_mapped[:,0]-phi) 
 
-    # dy1_dx = torch.autograd.grad(
-    # outputs=x_mapped[:,0], 
-    # inputs=x, 
-    # grad_outputs=torch.ones_like(x_mapped[:,0]), 
-    # create_graph=True
-    # )[0]
-    # print(loss)
-    # loss = loss + torch.mean(dy1_dx**2) + 0.1 * torch.std(dy1_dx**2)
-    # print(torch.mean(dy1_dx**2))
-    # print(torch.std(dy1_dx**2))
-    # print('\n',loss)
-    # exit()
     return loss
 
 def loss_reg(x_mapped, x):
+
     dist_ori = torch.cdist(x[:10], x[:10]) 
     dist_map = torch.cdist(x_mapped[:10], x_mapped[:10])
     diversity_loss = torch.mean(torch.abs(dist_ori - dist_map)) 
@@ -181,6 +231,9 @@ def loss_reg(x_mapped, x):
 
 
 def loss_variational_distance(x_mapped, bins=60):
+    if input.example == "cln":
+        print('The variational distance loss has not yet implemented for Chignolin!')
+        exit()
     x = x_mapped[:, 1]
     n_samples = x.size(0)
     
@@ -225,7 +278,9 @@ def loss_variational_distance(x_mapped, bins=60):
     return loss
 
 def loss_kl_gaussian(x_mapped):
-
+    if input.example == "cln":
+        print('The independence loss has not yet implemented for Chignolin!')
+        exit()
     # # Calculate statistics for the batch
     # mu_p = 2
     # var_p = 1
@@ -259,6 +314,9 @@ def loss_kl_gaussian(x_mapped):
     return kl
 
 def loss_vampnet(x_mapped, x):
+    if input.example == "cln":
+        print('The vampnet loss has not yet implemented for Chignolin!')
+        exit()
     x_mapped = x_mapped[:,0][:, None]
 
     omega = torch.from_numpy(omega).to(x_mapped.device).to(x_mapped.dtype)
@@ -283,7 +341,9 @@ def loss_vampnet(x_mapped, x):
     return loss 
 
 def loss_eigfunc(net, x_mapped, x):
-
+    if input.example == "cln":
+        print('The loss for eigenfunctions has not yet implemented for Chignolin!')
+        exit()
     def model_forward_func(x):
         # x is a single sample of shape (2,)
         # We unsqueeze to make it (1, 2) for the model, then squeeze the result
@@ -328,7 +388,7 @@ def loss_eigfunc(net, x_mapped, x):
     # loss_ortho = 
     return loss_eigs
 
-def compute_empirical_log_p(y_k, bandwidth=0.1):
+def compute_empirical_log_p(y_k, input, bandwidth=0.1):
     """
     Acts as a 'differentiable histogram'. 
     Estimates the log probability density of the current batch y_k.
@@ -338,6 +398,9 @@ def compute_empirical_log_p(y_k, bandwidth=0.1):
     
     Returns: Tensor of shape [batch_size], containing log p(y_i) for each point.
     """
+    if input.example == "cln":
+        print('The independence loss has not yet implemented for Chignolin!')
+        exit()
     import math
     N, k = y_k.shape
     
