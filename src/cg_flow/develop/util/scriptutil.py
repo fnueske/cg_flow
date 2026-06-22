@@ -121,19 +121,18 @@ def load_config(path: str, filename: str) -> argparse.Namespace:
 
 def load_config_pydantic(path:str):
 
-    class LemonSliceExample(BaseModel):
-        lemon_ratio: float = 1.062
-        diff_const: float = 2.0
-        beta: float = 1.0
-        new_data: bool = False
-        pretrained_weights: bool
+    # class LemonSliceExample(BaseModel):
+    #     lemon_ratio: float = 1.062
+    #     beta: float = 1.0
+    #     new_data: bool = False
+    #     pretrained_weights: bool
 
-    class ChignolinExample(BaseModel):
-        diff_const: float = 2.0
-
-    class NTL9Example(BaseModel):
-        diff_const: float = 2.0
+    # class ChignolinExample(BaseModel):
+    #     pass
     
+    # class NTL9Example(BaseModel):
+    #     pass
+
     class NeuralNetworkParams(BaseModel):
         retrain: bool
         loss: str
@@ -154,11 +153,18 @@ def load_config_pydantic(path:str):
         rff_nfeat: int
         order_swapped: bool
         example: str
-        
+        diff_const: float = 2.0
+        beta: float = 1.0
+
+        # The following 3 parameters are solely for lemon slice example
+        lemon_ratio: float = 1.062
+        new_data: bool = False
+        pretrained_weights: bool = False
+
         nn_params: NeuralNetworkParams
-        lemon_params: LemonSliceExample
-        cln_params: ChignolinExample
-        ntl9_params: NTL9Example
+        # lemon_params: LemonSliceExample
+        # cln_params: ChignolinExample
+        # ntl9_params: NTL9Example
 
     settings = json.load(open(path, 'r'))
 

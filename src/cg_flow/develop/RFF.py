@@ -407,3 +407,61 @@ def whitening_transform(PhiX, tol, rmin=0, return_svd=False, complex_val=False):
         return L, (U, s, V)
     else:
         return L
+    
+def whitening_transform_eig(G,tol=1e-8, rmin=0):
+    """ 
+    Compute whitening transformation of the mass matrix based on truncated
+    eigenvalue decomposition.
+    
+    Parameters
+    ----------
+    G0, array(n,n):     Mass matrix     
+    tol, float:         cut-off for small singular values of mass matrix.
+    rmin, int:          minimal rank to be retained when truncating singular values
+
+    Returns
+    ----------
+    L, array(n, r):     linear transformation to reduced basis obtained from eigenvalue
+                        decomposition
+    """
+    # Eigenvalue decomposition:
+    s, U = eigh(G)
+
+    # Sort in decreasing order
+    s = s[::-1]
+    U = U[:, ::-1]
+
+    # Elminate small singular values:
+    ind = np.where(s / s[0] >= tol)[0]
+
+    s = s[ind]
+    U = U[:, ind]
+
+    r = np.maximum(ind.shape[0], rmin)
+    U = U[:,:r]
+    s = s[:r]
+
+    # Compute whitening transformation:
+    L = U * (s ** (-0.5))
+    
+    return L
+
+def tica_matrix(x, lag):
+
+    d = x[0].shape[1]
+    N = x[0].shape[0] 
+    
+    X = np.zeros((0, d))
+    Y = np.zeros((0, d))
+    for Xii in x:
+        X = np.concatenate((X, Xii[:-lag, :]), axis=0)
+        Y = np.concatenate((Y, Xii[lag:, :]), axis=0)
+
+    G = (X.T @ X + Y.T @ Y) / (2 * N)
+    A = (X.T @ Y + Y.T @ X) / (2 * N)
+
+    W = whitening_transform_eig(G, 1e-8)
+    # Compute reduced matrix:
+    K = W.T @ A @ W
+
+    return K, W

@@ -1,5 +1,6 @@
 from pathlib import Path
 import numpy as np
+import scipy as sp
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 from sklearn.model_selection import train_test_split
@@ -12,11 +13,6 @@ from jax import config as jax_config
 import jax.numpy as jnp
 
 import itertools
-
-from deeptime import decomposition
-from deeptime.clustering import KMeans
-from deeptime.markov.msm import MaximumLikelihoodMSM
-from deeptime.util.validation import implied_timescales
 
 from cg_flow.develop.util.scriptutil import load_config_pydantic
 import cg_flow.develop.RFF as rf
@@ -51,22 +47,7 @@ def gedmd_analysis(x, diff, input):
 
     chi, _ = _pcca_connected_isa(W_data[:, :input.n_clusters], n_clusters=input.n_clusters)
 
-    marker = ['o', '^', '*']
-    pcca_tol = 0.8
-
-    plt.figure(figsize=(4,4))
-    for ii in range(input.n_clusters):
-        ind = np.where(chi[:,ii] >= pcca_tol)[0]
-        plt.scatter(cg_data[0,ind],cg_data[1,ind], marker=marker[ii])     
-
-    plt.xlabel('RC 1')
-    plt.ylabel('RC 2', rotation=0)
-    plt.title('PCCA States')
-    plt.tight_layout()
-    plt.savefig(f'figures/cln/{input.example}_pcca.png')
-    plt.close()
-
-    # np.save(input.data_path+f'/lemon_nonsym_gedmd_beta_{input.beta:.2f}.npy', its)
+    np.savez(input.data_path+f'/{input.example}_gedmd_{input.cg_dim}tic.npz', its=its, chi=chi, data=cg_data)
 
 def nn_based(x, diff_traj_red, input):
 
@@ -533,9 +514,12 @@ def plotting(tica_data_concat, eigfunc, input):
     plt.savefig(f'figures/cln/{input.example}_samples_histo.png')
     plt.close()
 
-    eigs_ref = [4.0, 8.0, 20.0] # Just as a reference     
+    # eigs_ref = [4.0, 8.0, 20.0] # Just as a reference     
+    gedmd_ref = np.load(input.data_path+f'/{input.example}_gedmd_{input.cg_dim}tic.npz')
+
     plt.figure()
-    plt.plot(np.arange(1,input.n_clusters+1), [1/x for x in eigs_ref], 'o-', label='gEDMD')  
+    # plt.plot(np.arange(1,input.n_clusters+1), [1/x for x in eigs_ref], 'o-', label='gEDMD')  
+    plt.errorbar(np.arange(1,input.n_clusters+1), np.mean(gedmd_ref['its'], axis=1), yerr=np.std(gedmd_ref['its'], axis=1), capsize=5)
     plt.plot(np.arange(1,input.n_clusters+1), cg_res['its'], 'o-', label='gEDMD - Learned CG Map')  
     plt.xticks(np.arange(1,4))
     plt.xlabel('Timescale Index')
@@ -621,6 +605,21 @@ def plotting(tica_data_concat, eigfunc, input):
     plt.savefig(f'figures/cln/{input.example}_eigfunc.png')
     plt.close()
 
+    marker = ['o', '^', '*']
+    pcca_tol = 0.8
+
+    plt.figure(figsize=(4,4))
+    for ii in range(input.n_clusters):
+        ind = np.where(chi[:,ii] >= pcca_tol)[0]
+        plt.scatter(cg_data[0,ind],cg_data[1,ind], marker=marker[ii])     
+
+    plt.xlabel('RC 1')
+    plt.ylabel('RC 2', rotation=0)
+    plt.title('PCCA States')
+    plt.tight_layout()
+    plt.savefig(f'figures/cln/{input.example}_pcca.png')
+    plt.close()
+
 def tests(x, input):
 
     x_subsampled, _ = train_test_split(x.T, train_size=0.6)
@@ -648,27 +647,59 @@ def tests(x, input):
 def tica(x):
 
     lag_selected = 10 
-    tica = decomposition.TICA(lagtime=lag_selected, dim=input.cg_dim)
+    K, W = rf.tica_matrix(x, lag_selected)
 
-    tica_model = tica.fit(x).fetch_model() 
+    s, U = sp.linalg.eigh(K)
+    # Sort in decreasing order
+    eigs = s[::-1]
+    eigvec = U[:, ::-1]
 
-    tica_data = tica_model.transform(x)
+    canonical_signs = True
+    if canonical_signs:
+        # enforce canonical eigenvector signs
+        for j in range(eigvec.shape[1]):
+            jj = np.argmax(np.abs(eigvec[:, j]))
+            eigvec[:, j] *= np.sign(eigvec[jj, j])
 
-    tica_data_concat = tica_data.reshape(-1,input.cg_dim).T
 
-    eigs = tica_model.singular_values
-    eigvec = tica_model.singular_vectors_left
-    ind_sort = np.argsort(eigs)[::-1]
-    eigs = eigs[ind_sort]
-    eigvec = eigvec[:, ind_sort]
+    transformation_mat = W @ eigvec[:,:input.cg_dim]*eigs[:input.cg_dim]
 
-    ts = -delta * dt * lag_selected / np.log(eigs[:5]) / 1000000 # microseconds
-    # print('Timescales',ts[:2])
+    tica_data = [x_i @ transformation_mat for x_i in x]
+
+    tica_data_concat = np.concatenate(tica_data, axis=0).T
+
+    ts = -delta * dt * lag_selected / np.log(eigs[:input.n_clusters]) / 1000000 # microseconds
+    print('Timescales',ts)
+
     x_concat = np.concatenate([t for t in x], axis=0)
 
-    eigfunc = x_concat @ eigvec[:, :input.cg_dim]
+    eigfunc = x_concat @ transformation_mat
 
-    return tica_data_concat, eigvec, eigfunc
+    return tica_data_concat, transformation_mat, eigfunc
+
+    # lag_selected = 10 
+    # tica = decomposition.TICA(lagtime=lag_selected, dim=input.cg_dim)
+
+    # tica_model = tica.fit(x).fetch_model() 
+
+    # tica_data = tica_model.transform(x)
+
+    # tica_data_concat = tica_data.reshape(-1,input.cg_dim).T
+
+    # eigs = tica_model.singular_values
+    # eigvec = tica_model.singular_vectors_left
+    # ind_sort = np.argsort(eigs)[::-1]
+    # eigs = eigs[ind_sort]
+    # eigvec = eigvec[:, ind_sort]
+
+    # ts = -delta * dt * lag_selected / np.log(eigs[:5]) / 1000000 # microseconds
+    # # print('Timescales',ts[:2])
+    # x_concat = np.concatenate([t for t in x], axis=0)
+
+    # eigfunc = x_concat @ eigvec[:, :input.cg_dim]
+
+    # return tica_data_concat, eigvec, eigfunc
+    
 
 def diffusion_computation(x, x_atomic, eigvec):
     
@@ -720,8 +751,10 @@ if __name__ == "__main__":
 
     cwd = Path.cwd()
     Path(cwd/"figures/").mkdir(parents=True, exist_ok=True)
+    Path(cwd/f"figures/{input.example}/").mkdir(parents=True, exist_ok=True)
+    Path(cwd/f"figures/checkpoints/{input.example}/").mkdir(parents=True, exist_ok=True)
     Path(cwd/"results/").mkdir(parents=True, exist_ok=True)
-    Path(cwd/"figures/cln/").mkdir(parents=True, exist_ok=True)
+    Path(cwd/f"results/checkpoints/{input.example}/").mkdir(parents=True, exist_ok=True)
 
     delta = 1
     dt = 500 # ps
@@ -729,8 +762,8 @@ if __name__ == "__main__":
     beta = 1 / (8.314462618e-3*300) # 1/kT in mol/kJ
     M = 12 # mass of C atom in amu
 
-    input = load_config_pydantic('setting.json')
-    input.cln_params.diff_const = 2 / beta / M / gamma
+    input = load_config_pydantic('setting_cln.json')
+    input.diff_const = 2 / beta / M / gamma
 
     top = md.load_topology("data/cln/chi_vac.pdb")
 
@@ -760,6 +793,6 @@ if __name__ == "__main__":
 
     plotting(tica_data, eigfunc, input)
 
-    # if input.order_swapped:
-    #     tica_data = tica_data[::-1]
-    # tests(tica_data[:,::10], input)
+    if input.order_swapped:
+        tica_data = tica_data[::-1]
+    tests(tica_data[:,::10], input)
