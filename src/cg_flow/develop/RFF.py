@@ -449,7 +449,6 @@ def whitening_transform_eig(G,tol=1e-8, rmin=0):
 def tica_matrix(x, lag):
 
     d = x[0].shape[1]
-    N = x[0].shape[0] 
     
     X = np.zeros((0, d))
     Y = np.zeros((0, d))
@@ -457,8 +456,10 @@ def tica_matrix(x, lag):
         X = np.concatenate((X, Xii[:-lag, :]), axis=0)
         Y = np.concatenate((Y, Xii[lag:, :]), axis=0)
 
-    G = (X.T @ X + Y.T @ Y) / (2 * N)
-    A = (X.T @ Y + Y.T @ X) / (2 * N)
+    N = X.shape[0] 
+
+    G = (X.T @ X + Y.T @ Y) / (2 * N -2)
+    A = (X.T @ Y + Y.T @ X) / (2 * N -2)
 
     W = whitening_transform_eig(G, 1e-8)
     # Compute reduced matrix:

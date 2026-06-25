@@ -7,7 +7,7 @@ from cg_flow.develop.util.tools import PyTorchGMM, GaussianMixtureModel_Torch
 
 def loss_vamp(x_mapped, x, omega, diff_traj, input, mode_flag): # lambda_weight
 
-    x_mapped = x_mapped[:,:input.slow_cg_dim]
+    # x_mapped = x_mapped[:,:input.slow_cg_dim]
 
     omega = torch.from_numpy(omega).to(x_mapped.device).to(x_mapped.dtype)
 
@@ -24,16 +24,16 @@ def loss_vamp(x_mapped, x, omega, diff_traj, input, mode_flag): # lambda_weight
 
     for i in range(input.slow_cg_dim):
 
-        v = torch.zeros_like(x_mapped)
+        v = torch.zeros_like(x_mapped[:,:input.slow_cg_dim])
         v[:, i] = 1.0
 
         # Calculate gradient of the i-th output with respect to x_mapped
         row_grad = torch.autograd.grad(
-            outputs=x_mapped,
+            outputs=x_mapped[:,:input.slow_cg_dim],
             inputs=x,
             grad_outputs=v,
             create_graph=flag,
-            retain_graph= flag if i==x_mapped.shape[-1] else True,
+            retain_graph= flag if i==input.slow_cg_dim-1 else True,
         )[0]
         
         jacobians[:,:,i] = row_grad
@@ -50,17 +50,27 @@ def loss_vamp(x_mapped, x, omega, diff_traj, input, mode_flag): # lambda_weight
         a_cg = a_cg.permute(1,2,0)
     # a_cg = (torch.mean(a_cg[0,0]) + torch.mean(a_cg[1,1]))/2
 
-    M0, Ml = rf.M_RFF_Generator(x_mapped, omega, a=a_cg) 
+    M0, Ml = rf.M_RFF_Generator(x_mapped[:,:input.slow_cg_dim], omega, a=a_cg) 
     M = torch.matmul(M0.t(), M0)
     
-    Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=2*input.n_clusters, r_min=input.n_clusters)
-    loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=2*input.n_clusters, r_min=input.n_clusters)
+    # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
     
-    # eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1), r_min=input.n_clusters) #  
-    # loss = torch.sum(eigs[1:input.n_clusters]**2) #+ lambda_weight * torch.norm(dy1_dx)
+    eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1), r_min=input.n_clusters) #  
+    loss = torch.sum(eigs[1:input.n_clusters]**2) #+ lambda_weight * torch.norm(dy1_dx)
 
+    # if mode_flag != 'train':
+
+    #     print(eigs[:input.n_clusters])
+    #     # import matplotlib.pyplot as plt
+    #     # plt.figure()
+    #     # plt.scatter(*x[:,:input.slow_cg_dim].detach().cpu().numpy().T)
+    #     # plt.tight_layout()
+    #     # plt.savefig(f'figures/cln/{input.example}_samples_cg_inside.png')
+    #     # plt.close()
+    # exit()
     # print(torch.norm(dy1_dx))
-    # print('loss vamp:', loss)
+    # print('\nloss vamp:', loss)
     return loss
 
 def loss_vamp_modified(x, net, input, mode_flag):
@@ -173,7 +183,7 @@ def loss_ind(x_mapped, x_init, net, input):
     # loss = torch.norm(-potential-log_det_J+potential_perm+log_det_J[rand_perm]+F_theta[:,0]-F_theta[rand_perm,0]) / z.size(0)
     loss = torch.norm((-potential-log_det_J)+(potential_perm+log_det_J_perm)+(F_theta-F_theta[rand_perm])) #/ x_mapped.size(0)
     # print('\nloss ind:', loss)
-    # exit()
+
     return loss
 
 def loss_diff(x_mapped, x_init, net):

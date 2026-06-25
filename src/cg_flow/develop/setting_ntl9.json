@@ -7,14 +7,14 @@
     "n_clusters":3,
     "rff_sigma": 1.5,
     "rff_nfeat": 250,
-    "order_swapped": true,
+    "order_swapped": false,
     "example": "ntl9",
     "nn_params":{
         "retrain": true,
         "loss": "slow_fast",
         "nnetwork": "nf",
         "hidden_size": 64,
-        "epochs": 150,
+        "epochs": 50,
         "initial_lr": 2e-4,
         "n_layers": 10,
         "batch_size": 10000

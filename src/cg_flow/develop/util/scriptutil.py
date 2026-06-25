@@ -174,9 +174,6 @@ def load_config_pydantic(path:str):
     return params
 
 
-    
-
-
 def save_config(config: argparse.Namespace):
     if not os.path.exists(os.path.join(config.model_save_path, config.model_save_name)):
         os.makedirs(os.path.join(config.model_save_path, config.model_save_name))

@@ -6,7 +6,7 @@
     "slow_cg_dim":2,
     "n_clusters":3,
     "rff_sigma":1,
-    "rff_nfeat": 200,
+    "rff_nfeat": 150,
     "order_swapped": false,
     "example": "cln",
     "nn_params":{
@@ -14,9 +14,9 @@
         "loss": "slow_fast",
         "nnetwork": "nf",
         "hidden_size": 64,
-        "epochs": 100,
+        "epochs": 200,
         "initial_lr": 2e-4,
         "n_layers": 10,
-        "batch_size": 8000
+        "batch_size": 10000
     }
 }

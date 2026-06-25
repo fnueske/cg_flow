@@ -24,7 +24,7 @@ from cg_flow.develop.nn_nf import nf_init, NFMap
 
 def gedmd_analysis(x, diff, input):
 
-    its = np.zeros((input.n_clusters, 3))
+    its = np.zeros((input.n_clusters, 5))
 
     for i in range(its.shape[1]):
         Omega = rf.sample_rff_gaussian(input.cg_dim, input.rff_nfeat, input.rff_sigma)
@@ -37,7 +37,7 @@ def gedmd_analysis(x, diff, input):
         M = M0.T @ M0
         eig_vals, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
 
-        print(eig_vals[:input.cg_dim])
+        # print(eig_vals[:input.cg_dim])
 
         its[:,i] = 1/eig_vals[1:input.n_clusters+1]
         print(its[:,i])
@@ -68,7 +68,7 @@ def edmd_analysis(tica_data, lagtimes, input):
 
 def nn_based(x, diff_mat, input):
 
-    stride = 4
+    stride = 2
     tica_data_concat_sampled = x[:,::stride]
     diff_mat_sampled = diff_mat[...,::stride]
 
@@ -97,9 +97,9 @@ def nn_based(x, diff_mat, input):
 
     batch_size = input.nn_params.batch_size 
     train_data = torch.utils.data.TensorDataset(X_tr, diff_mat_tr)
-    loader_train = torch.utils.data.DataLoader(train_data, batch_size = batch_size) 
+    loader_train = torch.utils.data.DataLoader(train_data, batch_size = batch_size, drop_last=True) 
     val_data = torch.utils.data.TensorDataset(X_val, diff_mat_val)
-    loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size)
+    loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size, drop_last=True)
     net, err_tr, err_val, Omega = nf_init(loader_train, loader_val, input, device) 
 
     net.eval()
@@ -110,16 +110,16 @@ def nn_based(x, diff_mat, input):
 
     for i in range(input.slow_cg_dim):
 
-        v = torch.zeros_like(X_test_mapped)
+        v = torch.zeros_like(X_test_mapped[:,:input.slow_cg_dim])
         v[:, i] = 1.0
 
         # Calculate gradient of the i-th output with respect to x_mapped
         row_grad = torch.autograd.grad(
-            outputs=X_test_mapped,
+            outputs=X_test_mapped[:,:input.slow_cg_dim],
             inputs=X_test,
             grad_outputs=v,
             create_graph=False,
-            retain_graph= False if i==X_test_mapped.shape[-1] else True,
+            retain_graph= False if i==input.slow_cg_dim-1 else True,
         )[0]
         
         jacobians[:,:,i] = row_grad
@@ -157,6 +157,61 @@ def nn_based(x, diff_mat, input):
                 err_val=err_val, test_data=X_test.detach().cpu().numpy(), test_data_mapped=x, 
                 chi=chi, W=W, a_cg=a_cg, its=1/eig_vals[1:input.n_clusters+1])
 
+    x = X_test_mapped.detach().cpu().numpy()
+    print(x.shape)
+    r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,1])
+    print(f"Pearson r: {r:.4f}")
+    print(f"P-value: {p_value:.4f}")
+
+    r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,2])
+    print(f"Pearson r: {r:.4f}")
+    print(f"P-value: {p_value:.4f}")
+
+    contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 1], bins=5)
+
+    # 2. Perform the Chi-squared test of independence
+    chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
+
+    print(f"Chi-squared Statistic: {chi2:.4f}")
+    print(f"P-value: {p_val:.4f}")
+    print(f"Degrees of Freedom: {dof}")
+
+    contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 2], bins=10)
+
+    # 2. Perform the Chi-squared test of independence
+    chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
+
+    print(f"Chi-squared Statistic: {chi2:.4f}")
+    print(f"P-value: {p_val:.4f}")
+    print(f"Degrees of Freedom: {dof}")
+
+    x = X_test.detach().cpu().numpy()
+    print(x.shape)
+    r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,1])
+    print(f"Pearson r: {r:.4f}")
+    print(f"P-value: {p_value:.4f}")
+
+    r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,2])
+    print(f"Pearson r: {r:.4f}")
+    print(f"P-value: {p_value:.4f}")
+
+    contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 1], bins=10)
+
+    chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
+
+    print(f"Chi-squared Statistic: {chi2:.4f}")
+    print(f"P-value: {p_val:.4f}")
+    print(f"Degrees of Freedom: {dof}")
+
+    contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 2], bins=10)
+
+    # 2. Perform the Chi-squared test of independence
+    chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
+
+    print(f"Chi-squared Statistic: {chi2:.4f}")
+    print(f"P-value: {p_val:.4f}")
+    print(f"Degrees of Freedom: {dof}")
+    
 def plotting(tica_data_concat, diff_mat, eigfunc, input):
 
     plot_settings = {"axes.labelsize": 20, 'xtick.labelsize':20, 'ytick.labelsize':20,  
@@ -240,58 +295,58 @@ def plotting(tica_data_concat, diff_mat, eigfunc, input):
     plt.savefig(f'figures/{input.example}/{input.example}_samples_cg_mapped.png')
     plt.close()
     
-    xedges = np.linspace(tica_data_concat[0].min(), tica_data_concat[0].max(),50)
-    yedges = np.linspace(tica_data_concat[1].min(), tica_data_concat[1].max(),50)
-    H, _, _ = np.histogram2d(*tica_data_concat[:2], bins=(xedges, yedges), density=True)  
-    V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
-    V_cg -= V_cg.min()
-    xcenters = (xedges[:-1] + xedges[1:]) / 2
-    ycenters = (yedges[:-1] + yedges[1:]) / 2
-    Xmesh, Ymesh = np.meshgrid(xcenters,ycenters)
-    plt.figure()
-    # levels = np.arange(0., 12, 0.5) 
-    cc = plt.contourf(Xmesh, Ymesh, V_cg, levels=20) # , s=1 levels
-    plt.xlim([tica_data_concat[0].min(), tica_data_concat[0].max()])
-    plt.ylim([tica_data_concat[1].min(), tica_data_concat[1].max()])
-    # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
-    #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
-    plt.xlabel('RC1')
-    plt.ylabel('RC2', rotation=0)
-    plt.colorbar(cc) # , ticks=np.arange(0,12,2)
-    # plt.title('Free Energy')
-    plt.tight_layout()
-    plt.savefig(f'figures/{input.example}/{input.example}_samples_histo_ref.png')
-    plt.close()
+    # xedges = np.linspace(tica_data_concat[0].min(), tica_data_concat[0].max(),50)
+    # yedges = np.linspace(tica_data_concat[1].min(), tica_data_concat[1].max(),50)
+    # H, _, _ = np.histogram2d(*tica_data_concat[:2], bins=(xedges, yedges), density=True)  
+    # V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
+    # V_cg -= V_cg.min()
+    # xcenters = (xedges[:-1] + xedges[1:]) / 2
+    # ycenters = (yedges[:-1] + yedges[1:]) / 2
+    # Xmesh, Ymesh = np.meshgrid(xcenters,ycenters)
+    # plt.figure()
+    # # levels = np.arange(0., 12, 0.5) 
+    # cc = plt.contourf(Xmesh, Ymesh, V_cg, levels=20) # , s=1 levels
+    # plt.xlim([tica_data_concat[0].min(), tica_data_concat[0].max()])
+    # plt.ylim([tica_data_concat[1].min(), tica_data_concat[1].max()])
+    # # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
+    # #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
+    # plt.xlabel('RC1')
+    # plt.ylabel('RC2', rotation=0)
+    # plt.colorbar(cc) # , ticks=np.arange(0,12,2)
+    # # plt.title('Free Energy')
+    # plt.tight_layout()
+    # plt.savefig(f'figures/{input.example}/{input.example}_samples_histo_ref.png')
+    # plt.close()
 
-    xedges = np.linspace(data_mapped[0].min(), data_mapped[0].max(),50)
-    yedges = np.linspace(data_mapped[1].min(), data_mapped[1].max(),50)
-    H, _, _ = np.histogram2d(*data_mapped, bins=(xedges, yedges), density=True)  
-    V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
-    V_cg -= V_cg.min()
-    xcenters = (xedges[:-1] + xedges[1:]) / 2
-    ycenters = (yedges[:-1] + yedges[1:]) / 2
-    Xmesh, Ymesh = np.meshgrid(xcenters,ycenters)
-    plt.figure()
-    # levels = np.arange(0., 20, 1) 
-    cc = plt.contourf(Xmesh, Ymesh, V_cg, levels=20) # , s=1 levels
-    plt.xlim([data_mapped[0].min(), data_mapped[0].max()])
-    plt.ylim([data_mapped[1].min(), data_mapped[1].max()])
-    # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
-    #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
-    plt.xlabel('RC1')
-    plt.ylabel('RC2', rotation=0)
-    plt.colorbar(cc) # , ticks=np.arange(0,20,2) 
-    # plt.title('Free Energy')
-    plt.tight_layout()
-    plt.savefig(f'figures/{input.example}/{input.example}_samples_histo.png')
-    plt.close()
+    # xedges = np.linspace(data_mapped[0].min(), data_mapped[0].max(),50)
+    # yedges = np.linspace(data_mapped[1].min(), data_mapped[1].max(),50)
+    # H, _, _ = np.histogram2d(*data_mapped, bins=(xedges, yedges), density=True)  
+    # V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
+    # V_cg -= V_cg.min()
+    # xcenters = (xedges[:-1] + xedges[1:]) / 2
+    # ycenters = (yedges[:-1] + yedges[1:]) / 2
+    # Xmesh, Ymesh = np.meshgrid(xcenters,ycenters)
+    # plt.figure()
+    # # levels = np.arange(0., 20, 1) 
+    # cc = plt.contourf(Xmesh, Ymesh, V_cg, levels=20) # , s=1 levels
+    # plt.xlim([data_mapped[0].min(), data_mapped[0].max()])
+    # plt.ylim([data_mapped[1].min(), data_mapped[1].max()])
+    # # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
+    # #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
+    # plt.xlabel('RC1')
+    # plt.ylabel('RC2', rotation=0)
+    # plt.colorbar(cc) # , ticks=np.arange(0,20,2) 
+    # # plt.title('Free Energy')
+    # plt.tight_layout()
+    # plt.savefig(f'figures/{input.example}/{input.example}_samples_histo.png')
+    # plt.close()
 
     # eigs_ref = [1.15199387e-01, 6.98478635e-01, 9.56637896e-01] # Just as a reference     
     gedmd_ref = np.load(input.data_path+f'/{input.example}_gedmd_{input.cg_dim}tic.npz')
 
     plt.figure()
-    # plt.plot(np.arange(1,input.n_clusters+1), [1/x for x in eigs_ref], 'o-', label='gEDMD')  
     plt.errorbar(np.arange(1,input.n_clusters+1), np.mean(gedmd_ref['its'], axis=1), yerr=np.std(gedmd_ref['its'], axis=1), capsize=5)
+    # plt.plot(np.arange(1,input.n_clusters+1), [1/x for x in eigs_ref], 'o-', label='gEDMD')  
     plt.plot(np.arange(1,input.n_clusters+1), cg_res['its'], 'o-', label='gEDMD - Learned CG Map')  
     plt.xticks(np.arange(1,4))
     plt.xlabel('Timescale Index')
@@ -672,7 +727,7 @@ if __name__ == "__main__":
 
     # EDMD_analysis([cg_data_full[None,:]], 1, 10, 4, input)
 
-    # nn_based(tica_data, diff_mat, input)
+    nn_based(tica_data, diff_mat, input)
 
     plotting(tica_data, diff_mat, eigfunc, input)
 
