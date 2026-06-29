@@ -42,7 +42,7 @@ def loss_vamp(x_mapped, x, omega, diff_traj, input, mode_flag): # lambda_weight
     # print(jacobians.shape)
 
     if input.example == "lemon":
-        a_cg = input.diff_const/input.lemon_params.beta * (jacobians[:,0]**2 + jacobians[:,1]**2) 
+        a_cg = input.diff_const/input.beta * (jacobians[:,0]**2 + jacobians[:,1]**2) 
         a_cg = a_cg[None, None, :]
     else:
         a_cg_aux = input.diff_const * torch.einsum("ijl, ijk -> ikl", diff_traj, jacobians)
@@ -53,11 +53,11 @@ def loss_vamp(x_mapped, x, omega, diff_traj, input, mode_flag): # lambda_weight
     M0, Ml = rf.M_RFF_Generator(x_mapped[:,:input.slow_cg_dim], omega, a=a_cg) 
     M = torch.matmul(M0.t(), M0)
     
-    # Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=2*input.n_clusters, r_min=input.n_clusters)
-    # loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+    Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=2*input.n_clusters, r_min=input.n_clusters)
+    loss = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
     
-    eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1), r_min=input.n_clusters) #  
-    loss = torch.sum(eigs[1:input.n_clusters]**2) #+ lambda_weight * torch.norm(dy1_dx)
+    # eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1), r_min=input.n_clusters) #  
+    # loss = torch.sum(eigs[1:input.n_clusters]**2) #+ lambda_weight * torch.norm(dy1_dx)
 
     # if mode_flag != 'train':
 
@@ -150,26 +150,33 @@ def loss_ind(x_mapped, x_init, net, input):
     # gmm_torch = GaussianMixtureModel_Torch(x_mapped[:, :input.slow_cg_dim], n_components=15)
     # F_theta = -1/input.beta * gmm_torch(x_mapped[:, :input.slow_cg_dim])
 
-    # r_perm = torch.norm(x_preimage, dim=1)
-    # phi_perm = torch.arctan2(x_preimage[:, 1], x_preimage[:, 0])
-    # potential_perm = torch.cos(4 * phi_perm) + 10 * (r_perm - 1) ** 2 + 1.0 / torch.cos(0.5 * phi_perm)
+    if input.example == 'lemon':
 
-    # r = torch.norm(x_init[::subsampling_rate], dim=1)
-    # phi = torch.arctan2(x_init[::subsampling_rate, 1], x_init[::subsampling_rate, 0])
-    # potential = torch.cos(4 * phi) + 10 * (r - 1) ** 2 + 1.0 / torch.cos(0.5 * phi)
+        r_perm = torch.norm(x_preimage, dim=1)
+        phi_perm = torch.arctan2(x_preimage[:, 1], x_preimage[:, 0])
+        potential_perm = torch.cos(4 * phi_perm) + 10 * (r_perm - 1) ** 2 + 1.0 / torch.cos(0.5 * phi_perm)
 
-    gmm = PyTorchGMM(n_components=20, dim=x_mapped.shape[1]).to(x_mapped.device).double()
-    loaded_weights = torch.load(
-            os.path.join(input.data_path, f"{input.example}_gmm_{input.cg_dim}tic.pth"),
-            weights_only=False,
-    )
-    gmm.load_state_dict(loaded_weights['model_state_dict'])
+        r = torch.norm(x_init[::subsampling_rate], dim=1)
+        phi = torch.arctan2(x_init[::subsampling_rate, 1], x_init[::subsampling_rate, 0])
+        potential = torch.cos(4 * phi) + 10 * (r - 1) ** 2 + 1.0 / torch.cos(0.5 * phi)
 
-    potential = -1/input.beta * gmm(x_init[::subsampling_rate])
-    potential_perm = -1/input.beta * gmm(x_preimage)
+        # potential_perm = torch.cos(4 * x_preimage[:,1]) + 10 * (x_preimage[:,0] - 1) ** 2 + 1.0 / torch.cos(0.5 * x_preimage[:,1])
+        # potential = torch.cos(4 * x_init[::subsampling_rate,1]) + 10 * (x_init[::subsampling_rate,0] - 1) ** 2 + 1.0 / torch.cos(0.5 * x_init[::subsampling_rate,1])
+        
+        # potential_perm = torch.cos(4 * x_preimage[:,0]) + 10 * (x_preimage[:,1] - 1) ** 2 + 1.0 / torch.cos(0.5 * x_preimage[:,0])
+        # potential = torch.cos(4 * x_init[::subsampling_rate,0]) + 10 * (x_init[::subsampling_rate,1] - 1) ** 2 + 1.0 / torch.cos(0.5 * x_init[::subsampling_rate,0])
     
-    # potential_perm = torch.cos(4 * x_preimage[:,1]) + 10 * (x_preimage[:,0] - 1) ** 2 + 1.0 / torch.cos(0.5 * x_preimage[:,1])
-    # potential = torch.cos(4 * x_init[::subsampling_rate,1]) + 10 * (x_init[::subsampling_rate,0] - 1) ** 2 + 1.0 / torch.cos(0.5 * x_init[::subsampling_rate,1])
+    else:
+        gmm = PyTorchGMM(n_components=20, dim=x_mapped.shape[1]).to(x_mapped.device).double()
+        loaded_weights = torch.load(
+                os.path.join(input.data_path, f"{input.example}_gmm_{input.cg_dim}tic.pth"),
+                weights_only=False,
+        )
+        gmm.load_state_dict(loaded_weights['model_state_dict'])
+
+        potential = -1/input.beta * gmm(x_init[::subsampling_rate])
+        potential_perm = -1/input.beta * gmm(x_preimage)
+    
     # print(abs(potential).max())
     # print(abs(potential_perm).max())
     # print(abs(log_det_J).max())
@@ -179,7 +186,9 @@ def loss_ind(x_mapped, x_init, net, input):
     # print(x_init[torch.argmax(abs(potential))])
     # print('asd')
     # exit()
-
+    # print(log_det_J[:5])
+    # print(log_det_J_perm[:5],'\n')
+    # exit()
     # loss = torch.norm(-potential-log_det_J+potential_perm+log_det_J[rand_perm]+F_theta[:,0]-F_theta[rand_perm,0]) / z.size(0)
     loss = torch.norm((-potential-log_det_J)+(potential_perm+log_det_J_perm)+(F_theta-F_theta[rand_perm])) #/ x_mapped.size(0)
     # print('\nloss ind:', loss)

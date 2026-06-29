@@ -34,21 +34,22 @@ def gedmd_analysis(cg_data_full, test_ratio, input):
 
     for i in range(5):
         Omega = rf.sample_rff_gauss_periodic(1, 100, np.pi, 1, 30)
-        cg_data, _ = train_test_split(cg_data_full.T, train_size=0.9) # test_ratio
+        cg_data, _ = train_test_split(cg_data_full.T, train_size=test_ratio)
         M0, Ml = rf.M_RFF_Generator(cg_data[None,:], Omega, a=ratio*input.diff_const/input.beta) # cg_data.T[0][None,:], ratio*2/friction/input.beta
         M = M0.T @ M0
-        eig_vals, _, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
-        # print(Lr.size)
-        # loss = loss_vamp(Lr)
-        # print(loss)
-        # print(np.sum(eig_vals[1:4]))
+        eig_vals, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
     
         its[:,i] = 1/eig_vals[1:4]
-        # print(its[:,i])
-        # exit()
+        print(its[:,i])
 
+        W_data = M0 @ W
 
-    np.save(input.data_path+f'/lemon_nonsym_gedmd_beta_{input.beta:.2f}.npy', its)
+    W_data[:, 0] = np.mean(W_data[:, 0])
+
+    chi, _ = _pcca_connected_isa(W_data[:, :input.n_clusters], n_clusters=input.n_clusters)
+
+    np.savez(input.data_path+f'/lemon_nonsym_gedmd_beta_{input.beta:.2f}.npz', its=its, chi=chi, data=cg_data)
+
 
 def EDMD_analysis(data, delta, lag, nev, input):
 
@@ -81,7 +82,7 @@ def nn_based(X, input):
     X_val = torch.tensor(X_val, device=device, dtype = torch.float64, requires_grad=True)
     batch_size = 6000
     train_data = torch.utils.data.TensorDataset(X_tr)
-    loader_train = torch.utils.data.DataLoader(train_data, batch_size = batch_size)  
+    loader_train = torch.utils.data.DataLoader(train_data, batch_size = batch_size, drop_last=True)  
     
 
 
@@ -95,7 +96,7 @@ def nn_based(X, input):
                             weights_only=True))
     elif input.nn_params.nnetwork == 'nf':
         val_data = torch.utils.data.TensorDataset(X_val)
-        loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size)
+        loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size, drop_last=True)
         net, err_tr, err_val, Omega = nf_init(loader_train, loader_val, input, device)
         checkpoint = torch.load(
             os.path.join(input.data_path, f"{input.example}_best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth"),
@@ -132,44 +133,6 @@ def nn_based(X, input):
         X_test_mapped = net(X_test_torch)
     
     X_test_mapped_np = X_test_mapped.cpu().detach().numpy()
-    xedges = np.linspace(X_test_mapped_np[:,0].min(),X_test_mapped_np[:,0].max(),50)
-    yedges = np.linspace(X_test_mapped_np[:,1].min(),X_test_mapped_np[:,1].max(),50)
-    H, _ = np.histogram(X_test_mapped_np[:,0], bins=xedges, density=True)  
-    V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
-    V_cg -= V_cg.min()
-    xcenters = (xedges[:-1] + xedges[1:]) / 2
-    ycenters = (yedges[:-1] + yedges[1:]) / 2
-
-    Xmesh, Ymesh = np.meshgrid(xcenters,ycenters)
-    plt.figure()
-    # levels = np.arange(0., 11, 0.5) 
-    # cc = plt.tricontourf(xcenters, ycenters, V_cg, levels=50) 
-    plt.scatter(xcenters, V_cg) 
-    
-    # plt.ylim([-6,6])
-    # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
-    #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
-    plt.xlabel('z')
-    plt.ylabel('v', rotation=0)
-    # plt.colorbar(cc)
-    # plt.title('A) Free Energy - equal masses')
-    plt.tight_layout()
-    plt.savefig(f'figures/lemon_cg_histo.png')
-    plt.close()
-
-    H, _, _ = np.histogram2d(*X_test_mapped_np.T, bins=(xedges,yedges), density=True)  
-    V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
-    V_cg -= V_cg.min()
-    plt.figure()
-    # levels = np.arange(0., 11, 0.5) 
-    cc = plt.contourf(Xmesh, Ymesh, V_cg, levels=50) 
-    plt.xlabel('z')
-    plt.ylabel('v', rotation=0)
-    plt.colorbar(cc)
-    # plt.title('A) Free Energy - equal masses')
-    plt.tight_layout()
-    plt.savefig(f'figures/lemon_cg_histo_2d.png')
-    plt.close()
 
 
     # if input.nn_params.nnetwork == 'nf':
@@ -211,10 +174,8 @@ def nn_based(X, input):
         create_graph=False
     )[0].detach().cpu().numpy()
 
-    a_cg = (input.lemon_params.diff_const/input.lemon_params.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2))
-    print(a_cg.max())
-    print(a_cg.min())
-    print(a_cg.mean())
+    a_cg = (input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2))
+
     x = X_test_mapped[:,0].detach().cpu().numpy()
     if x.ndim == 1:
         x = x[:, None]
@@ -222,31 +183,21 @@ def nn_based(X, input):
     M0, Ml = rf.M_RFF_Generator(x.T, Omega, a=a_cg[None, None, :])# 
     M = M0.T @ M0
     eig_vals, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
-    print(eig_vals[:7])
+    print(eig_vals[:5])
     print(1/eig_vals[1:4])
 
     W = M0 @ W
     W[:, 0] = np.mean(W[:, 0])
+
     n_clusters = min(4,Lr.shape[1])
     print(f'Number of clusters: {n_clusters}')
+  
     chi, _ = _pcca_connected_isa(W[:, :n_clusters], n_clusters=n_clusters)
     # chi = None
+  
     np.savez(input.data_path+f'/lemon_error_{input.nn_params.nnetwork}.npz', err_tr=err_tr,
               err_val=err_val, test_data=X_test, test_data_mapped=X_test_mapped.detach().cpu().numpy(), 
-              chi=chi, its=1/eig_vals[1:4])
-    
-    for i in range(1,n_clusters):
-        plt.figure()
-        plt.scatter(*X_test_torch.detach().cpu().numpy().T, c=W[:,i])
-        plt.tight_layout()
-        plt.savefig(f'figures/lemon_eigfunc{i}.png')
-        plt.close()
-    plt.figure()
-    sc = plt.scatter(*X_test_torch.detach().cpu().numpy().T, c=a_cg, vmax=2)
-    plt.colorbar(sc) # , ticks=np.linspace(0,2,10)
-    plt.tight_layout()
-    plt.savefig(f'figures/lemon_diffusion.png')
-    plt.close()
+              chi=chi, W=W, a_cg=a_cg, its=1/eig_vals[1:input.n_clusters+1])
 
 def plotting(input):
 
@@ -256,11 +207,51 @@ def plotting(input):
             'mathtext.fontset':'stix'}  
     mpl.rcParams.update(plot_settings)
     
-    plt.figure()
-    plt.scatter(*X_full)
-    plt.tight_layout()
-    plt.savefig(f'figures/lemon/lemon_samples.png')
-    plt.close()
+    # plt.figure()
+    # plt.scatter(*X_full)
+    # plt.tight_layout()
+    # plt.savefig(f'figures/lemon/lemon_samples.png')
+    # plt.close()
+
+    #     xedges = np.linspace(X_test_mapped_np[:,0].min(),X_test_mapped_np[:,0].max(),50)
+    # yedges = np.linspace(X_test_mapped_np[:,1].min(),X_test_mapped_np[:,1].max(),50)
+    # H, _ = np.histogram(X_test_mapped_np[:,0], bins=xedges, density=True)  
+    # V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
+    # V_cg -= V_cg.min()
+    # xcenters = (xedges[:-1] + xedges[1:]) / 2
+    # ycenters = (yedges[:-1] + yedges[1:]) / 2
+
+    # Xmesh, Ymesh = np.meshgrid(xcenters,ycenters)
+    # plt.figure()
+    # # levels = np.arange(0., 11, 0.5) 
+    # # cc = plt.tricontourf(xcenters, ycenters, V_cg, levels=50) 
+    # plt.scatter(xcenters, V_cg) 
+    
+    # # plt.ylim([-6,6])
+    # # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
+    # #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
+    # plt.xlabel('z')
+    # plt.ylabel('v', rotation=0)
+    # # plt.colorbar(cc)
+    # # plt.title('A) Free Energy - equal masses')
+    # plt.tight_layout()
+    # plt.savefig(f'figures/lemon_cg_histo.png')
+    # plt.close()
+
+    # H, _, _ = np.histogram2d(*X_test_mapped_np.T, bins=(xedges,yedges), density=True)  
+    # V_cg = -np.log(np.where(H == 0, 1e-15, H)).T 
+    # V_cg -= V_cg.min()
+    # plt.figure()
+    # # levels = np.arange(0., 11, 0.5) 
+    # cc = plt.contourf(Xmesh, Ymesh, V_cg, levels=50) 
+    # plt.xlabel('z')
+    # plt.ylabel('v', rotation=0)
+    # plt.colorbar(cc)
+    # # plt.title('A) Free Energy - equal masses')
+    # plt.tight_layout()
+    # plt.savefig(f'figures/lemon_cg_histo_2d.png')
+    # plt.close()
+
 
     xedges = np.linspace(-2,2,50)
     yedges = np.linspace(-2,2,50)
@@ -285,14 +276,14 @@ def plotting(input):
     plt.savefig(f'figures/lemon/lemon_samples_histo.png')
     plt.close()
 
+    gedmd_ref = np.load(input.data_path+f'/lemon_nonsym_gedmd_beta_{input.beta:.2f}.npz')
 
-    its_edmd = np.load(input.data_path+f'/{input.example}_edmd_beta_{input.lemon_params.beta:.2f}.npy')
-    its_gedmd = np.load(input.data_path+f'/{input.example}_gedmd_beta_{input.lemon_params.beta:.2f}.npy')
+    its_edmd = np.load(input.data_path+f'/{input.example}_edmd_beta_{input.beta:.2f}.npy')
     cg_res = np.load(input.data_path+f'/{input.example}_error_{input.nn_params.nnetwork}.npz')
 
     plt.figure()
     plt.errorbar(np.arange(1,4), np.mean(its_edmd,axis=1), yerr=np.std(its_edmd,axis=1), fmt='o-', capsize=6, label='EDMD - Reference')  
-    plt.errorbar(np.arange(1,4), np.mean(its_gedmd,axis=1), yerr=np.std(its_gedmd,axis=1), fmt='o-', capsize=6, label='gEDMD - Reference')    
+    plt.errorbar(np.arange(1,4), np.mean(gedmd_ref['its'],axis=1), yerr=np.std(gedmd_ref['its'],axis=1), fmt='o-', capsize=6, label='gEDMD - Reference')    
     plt.plot(np.arange(1,len(cg_res['its'])+1), cg_res['its'], 'o-', label='gEDMD - Learned CG Map')  
     plt.xticks(np.arange(1,4))
     plt.xlabel('Timescale Index')
@@ -318,10 +309,33 @@ def plotting(input):
     # plt.savefig(f'figures/lemon_pcca.png')
     # plt.close()
 
+    data = cg_res['test_data'].T
+    data_mapped = cg_res['test_data_mapped'].T
+    W = cg_res['W']
+    a_cg = cg_res['a_cg']
+
+    for i in range(1,input.n_clusters):
+        plt.figure()
+        sc = plt.scatter(*data, c=W[:,i])
+        plt.colorbar(sc) # , ticks=np.linspace(0,2,10)
+        plt.tight_layout()
+        plt.savefig(f'figures/{input.example}/{input.example}_eigfunc{i}.png')
+        plt.close()
+
+    plt.figure()
+    plt.scatter(*data, c=a_cg, s=10, vmax=5)
+    plt.colorbar()
+    plt.ylabel('RC 2')
+    plt.xlabel('RC 1')
+    plt.title('$a_{11}$')
+    plt.tight_layout()
+    plt.savefig(f'figures/{input.example}/{input.example}_diffusion.png')
+    plt.close()
+
     plt.figure()
     plt.plot(cg_res['err_tr'], 'o-')
     plt.plot(cg_res['err_val'], 'o-')
-    plt.hlines(np.sum((1/np.mean(its_gedmd,axis=1))**2),xmin=0,xmax=len(cg_res['err_val']),colors='k')
+    plt.hlines(np.sum((1/np.mean(gedmd_ref['its'],axis=1))**2),xmin=0,xmax=len(cg_res['err_val']),colors='k')
     plt.yscale('log')
     plt.ylabel('Loss')
     plt.xlabel('Epoch')
@@ -349,21 +363,22 @@ def plotting(input):
     plt.savefig(f'figures/lemon/lemon_samples_cg_mapped.png')
     plt.close()
 
-    plt.figure()
-    plt.plot(data_mapped[:,0])
-    plt.tight_layout()
-    plt.savefig(f'figures/lemon/lemon_samples_cg_mapped1.png')
-    plt.close()
+    # plt.figure()
+    # plt.plot(data_mapped[:,0])
+    # plt.tight_layout()
+    # plt.savefig(f'figures/lemon/lemon_samples_cg_mapped1.png')
+    # plt.close()
 
-    plt.figure()
-    plt.plot(data_mapped[:,1])
-    plt.tight_layout()
-    plt.savefig(f'figures/lemon/lemon_samples_cg_mapped2.png')
-    plt.close()
+    # plt.figure()
+    # plt.plot(data_mapped[:,1])
+    # plt.tight_layout()
+    # plt.savefig(f'figures/lemon/lemon_samples_cg_mapped2.png')
+    # plt.close()
 
     
     plt.figure()
     marker = ['o', '^', '*', 's']
+    values = [1,2,3,4]
     pcca_tol = 0.7
     for ii in range(cg_res['chi'].shape[1]):
         ind = np.where(cg_res['chi'][:,ii] >= pcca_tol)[0]
@@ -375,6 +390,20 @@ def plotting(input):
     # plt.title('C) PCCA States')
     plt.tight_layout()
     plt.savefig(f'figures/lemon/lemon_pcca_cg_inversed.png')
+    plt.close()
+
+    plt.figure()
+    for ii in range(input.n_clusters):
+        ind = np.where(gedmd_ref['chi'][:,ii] >= pcca_tol)[0]
+        plt.scatter(gedmd_ref['data'][ind],values[ii]*np.ones(len(ind)))     
+
+    plt.xlabel('TIC 1')
+    plt.ylabel('TIC 2')
+    # plt.xlim([-2,0.5])
+    # plt.ylim([-6,3])
+    # plt.title('PCCA States')
+    plt.tight_layout()
+    plt.savefig(f'figures/{input.example}/{input.example}_pcca_ref.png')
     plt.close()
 
     plt.figure()
@@ -430,26 +459,29 @@ def tests(x, input):
 
 if __name__ == "__main__":
 
-    cwd = Path.cwd()
-    Path(cwd/"figures/").mkdir(parents=True, exist_ok=True)
-    Path(cwd/"results/").mkdir(parents=True, exist_ok=True)
-
     input = load_config_pydantic('setting_lemon.json')
 
+    cwd = Path.cwd()
+    Path(cwd/"figures/").mkdir(parents=True, exist_ok=True)
+    Path(cwd/f"figures/{input.example}/").mkdir(parents=True, exist_ok=True)
+    Path(cwd/f"figures/checkpoints/{input.example}/").mkdir(parents=True, exist_ok=True)
+    Path(cwd/"results/").mkdir(parents=True, exist_ok=True)
+    Path(cwd/f"results/checkpoints/{input.example}/").mkdir(parents=True, exist_ok=True)
 
     # np.random.seed(42)
     torch.manual_seed(42)
     # test_lemonslice = LemonSlice(k=4, beta=input.beta)
-    test_lemonslice = LemonSlice_nonsym(k=4, beta=input.lemon_params.beta)
+    test_lemonslice = LemonSlice_nonsym(k=4, beta=input.beta)
+    
+    # Generating or loading data 
+    X_full, X_pol_full, cg_data_full, test_ratio = data_loader(test_lemonslice, input)
+    # X_full = X_pol_full[::-1]
     
     # gedmd_analysis(cg_data_full, test_ratio, input)
 
     # EDMD_analysis([cg_data_full[None,:]], 1, 10, 4, input)
 
-    # Generating or loading data 
-    X_full, X_pol_full, cg_data_full, test_ratio = data_loader(test_lemonslice, input)
-    # X_pol_full = X_pol_full[::-1]
-    nn_based(X_full, input)
+    # nn_based(X_full, input)
     # main()
     # tests(X_full, input)
     plotting(input)

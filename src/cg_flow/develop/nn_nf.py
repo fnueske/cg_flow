@@ -242,12 +242,12 @@ def train_nf(net, loader_train, loader_val, input, device):
         Omega = checkpoint['Omega']
 
     # If uncommented, it adds noise to the initial weights and biases
-    for module in net.modules():
-        if isinstance(module, torch.nn.Linear):
-            with torch.no_grad():
-                module.weight.add_(torch.randn_like(module.weight) * .05)
-                if module.bias is not None:
-                    module.bias.add_(torch.randn_like(module.bias) * .05)
+    # for module in net.modules():
+    #     if isinstance(module, torch.nn.Linear):
+    #         with torch.no_grad():
+    #             module.weight.add_(torch.randn_like(module.weight) * .1)
+    #             if module.bias is not None:
+    #                 module.bias.add_(torch.randn_like(module.bias) * .1)
 
     # exit()
     if input.nn_params.retrain:
@@ -300,8 +300,8 @@ def train_nf(net, loader_train, loader_val, input, device):
                     if input.nn_params.loss == "polar":
                         loss = loss_polar(output, data)
                     elif input.nn_params.loss == "slow_fast":
-                        loss = loss_vamp(output, data, Omega, diff_jac, input, mode_flag='train') + .01*loss_ind(output, data, net, input)  # lambda_weight, - 0.1 * torch.mean(log_det) #+ 1*loss_ind(output, data, F_theta, net) #+ loss_diff(output, data, net) 
-                        # loss = loss_ind(output, data, net)
+                        loss = loss_vamp(output, data, Omega, diff_jac, input, mode_flag='train') + .1*loss_ind(output, data, net, input)  # lambda_weight, - 0.1 * torch.mean(log_det) #+ 1*loss_ind(output, data, F_theta, net) #+ loss_diff(output, data, net) 
+                        # loss = loss_ind(output, data, net, input)
                     else:
                         raise ValueError(f"Unknown loss: {input.loss}")
                 except torch._C._LinAlgError:
@@ -339,8 +339,8 @@ def train_nf(net, loader_train, loader_val, input, device):
                     if input.nn_params.loss == "polar":
                         val_loss = loss_polar(output_val, data_val) #+ 1*loss_ind(output_val, batch[0], F_theta, net)
                     elif input.nn_params.loss == "slow_fast":
-                        val_loss = loss_vamp(output_val, data_val, Omega, diff_jac_val, input, mode_flag='val') + .01*loss_ind(output_val, data_val, net, input) # lambda_weight,- 0.1 * torch.mean(log_det) #+ 1*loss_ind(output_val, data_val, F_theta, net) #+ loss_diff(output_val, batch[0], net)
-                        # val_loss = loss_ind(output_val, data_val, net)
+                        val_loss = loss_vamp(output_val, data_val, Omega, diff_jac_val, input, mode_flag='val') + .1*loss_ind(output_val, data_val, net, input) # lambda_weight,- 0.1 * torch.mean(log_det) #+ 1*loss_ind(output_val, data_val, F_theta, net) #+ loss_diff(output_val, batch[0], net)
+                        # val_loss = loss_ind(output_val, data_val, net, input)
 
                     else:
                         raise ValueError(f"Unknown loss: {input.nn_params.loss}")

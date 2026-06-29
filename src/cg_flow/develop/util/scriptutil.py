@@ -151,7 +151,7 @@ def load_config_pydantic(path:str):
         n_clusters: int
         rff_sigma: float = 1
         rff_nfeat: int
-        order_swapped: bool
+        order_swapped: bool = False
         example: str
         diff_const: float = 2.0
         beta: float = 1.0
