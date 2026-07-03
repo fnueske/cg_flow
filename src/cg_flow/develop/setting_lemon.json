@@ -16,9 +16,9 @@
         "loss": "slow_fast",
         "nnetwork": "nf",
         "hidden_size": 64,
-        "epochs": 150,
+        "epochs": 100,
         "initial_lr": 2e-4,
         "n_layers": 10,
-        "batch_size": 8000
+        "batch_size": 2000
     }
 }

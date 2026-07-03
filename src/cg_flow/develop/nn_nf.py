@@ -203,6 +203,7 @@ class NFMap(nn.Module):
             blocks.append(Permute())
         self.flow = nn.Sequential(*blocks)
         # self.potential = PotentialField(self.dim)
+        # self.diff_const = nn.Parameter(torch.tensor([1.0], dtype=torch.float64))
 
     def forward(self, x):
         log_det_total = torch.zeros(x.shape[0], device=x.device).double()
@@ -270,7 +271,8 @@ def train_nf(net, loader_train, loader_val, input, device):
         for epoch in pbar_epoch:
             Omega = rf.sample_rff_gaussian(input.slow_cg_dim, input.rff_nfeat, input.rff_sigma)
 
-            # lambda_weight = max(0.1 - 0.1*(epoch / epochs), 0.001)
+            # lambda_weight = max(1-1*(epoch / epochs), 0.5) # 0.5 - 0.5*(epoch / epochs)
+            # lambda_weight = 1
             if nan_counter >= 5:
                 print("The network cannot escape the 'nan'!")
                 break
@@ -300,8 +302,10 @@ def train_nf(net, loader_train, loader_val, input, device):
                     if input.nn_params.loss == "polar":
                         loss = loss_polar(output, data)
                     elif input.nn_params.loss == "slow_fast":
-                        loss = loss_vamp(output, data, Omega, diff_jac, input, mode_flag='train') + .1*loss_ind(output, data, net, input)  # lambda_weight, - 0.1 * torch.mean(log_det) #+ 1*loss_ind(output, data, F_theta, net) #+ loss_diff(output, data, net) 
+                        loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + .1*loss_ind(output, data, net, input) +\
+                            0.1* loss_diff(output, data, net, input, mode_flag='train') # lambda_weight, - 0.1 * torch.mean(log_det) #+ 1*loss_ind(output, data, F_theta, net) #+ loss_diff(output, data, net) 
                         # loss = loss_ind(output, data, net, input)
+                        # loss = loss_diff(output, data, net, input)
                     else:
                         raise ValueError(f"Unknown loss: {input.loss}")
                 except torch._C._LinAlgError:
@@ -339,8 +343,10 @@ def train_nf(net, loader_train, loader_val, input, device):
                     if input.nn_params.loss == "polar":
                         val_loss = loss_polar(output_val, data_val) #+ 1*loss_ind(output_val, batch[0], F_theta, net)
                     elif input.nn_params.loss == "slow_fast":
-                        val_loss = loss_vamp(output_val, data_val, Omega, diff_jac_val, input, mode_flag='val') + .1*loss_ind(output_val, data_val, net, input) # lambda_weight,- 0.1 * torch.mean(log_det) #+ 1*loss_ind(output_val, data_val, F_theta, net) #+ loss_diff(output_val, batch[0], net)
+                        val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val') + .1*loss_ind(output_val, data_val, net, input) + \
+                                    0.1* loss_diff(output_val, data_val, net, input, mode_flag='val') # # lambda_weight,- 0.1 * torch.mean(log_det) #+ 1*loss_ind(output_val, data_val, F_theta, net) #+ loss_diff(output_val, batch[0], net)
                         # val_loss = loss_ind(output_val, data_val, net, input)
+                        # val_loss = loss_diff(output_val, data_val, net, input, mode_flag='val')  
 
                     else:
                         raise ValueError(f"Unknown loss: {input.nn_params.loss}")

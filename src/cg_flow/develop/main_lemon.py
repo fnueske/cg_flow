@@ -80,7 +80,7 @@ def nn_based(X, input):
 
     X_tr = torch.tensor(X_tr,  device=device, dtype = torch.float64)
     X_val = torch.tensor(X_val, device=device, dtype = torch.float64, requires_grad=True)
-    batch_size = 6000
+    batch_size = input.nn_params.batch_size
     train_data = torch.utils.data.TensorDataset(X_tr)
     loader_train = torch.utils.data.DataLoader(train_data, batch_size = batch_size, drop_last=True)  
     
@@ -174,7 +174,7 @@ def nn_based(X, input):
         create_graph=False
     )[0].detach().cpu().numpy()
 
-    a_cg = (input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2))
+    a_cg = input.diff_const/input.beta * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2)
 
     x = X_test_mapped[:,0].detach().cpu().numpy()
     if x.ndim == 1:
@@ -191,7 +191,7 @@ def nn_based(X, input):
 
     n_clusters = min(4,Lr.shape[1])
     print(f'Number of clusters: {n_clusters}')
-  
+    # print(net.diff_const)
     chi, _ = _pcca_connected_isa(W[:, :n_clusters], n_clusters=n_clusters)
     # chi = None
   
@@ -322,8 +322,16 @@ def plotting(input):
         plt.savefig(f'figures/{input.example}/{input.example}_eigfunc{i}.png')
         plt.close()
 
-    plt.figure()
-    plt.scatter(*data, c=a_cg, s=10, vmax=5)
+    plt.figure(figsize=(12,6))
+    plt.subplot(1,2,1)
+    plt.scatter(*data, c=a_cg, s=10, vmax=3)
+    plt.colorbar()
+    plt.ylabel('RC 2')
+    plt.xlabel('RC 1')
+    plt.title('$a_{11}$')
+    plt.tight_layout()
+    plt.subplot(1,2,2)
+    plt.scatter(*data, c=a_cg, s=10)
     plt.colorbar()
     plt.ylabel('RC 2')
     plt.xlabel('RC 1')

@@ -5,7 +5,7 @@ import os
 import cg_flow.develop.RFF_torch as rf
 from cg_flow.develop.util.tools import PyTorchGMM, GaussianMixtureModel_Torch
 
-def loss_vamp(x_mapped, x, omega, diff_traj, input, mode_flag): # lambda_weight
+def loss_vamp(x_mapped, x, net, omega, diff_traj, input, mode_flag): # lambda_weight
 
     # x_mapped = x_mapped[:,:input.slow_cg_dim]
 
@@ -32,8 +32,8 @@ def loss_vamp(x_mapped, x, omega, diff_traj, input, mode_flag): # lambda_weight
             outputs=x_mapped[:,:input.slow_cg_dim],
             inputs=x,
             grad_outputs=v,
-            create_graph=flag,
-            retain_graph= flag if i==input.slow_cg_dim-1 else True,
+            create_graph=True,
+            retain_graph= True # flag if i==input.slow_cg_dim-1 else True,
         )[0]
         
         jacobians[:,:,i] = row_grad
@@ -70,8 +70,11 @@ def loss_vamp(x_mapped, x, omega, diff_traj, input, mode_flag): # lambda_weight
     #     # plt.close()
     # exit()
     # print(torch.norm(dy1_dx))
-    # print('\nloss vamp:', loss)
-    return loss
+
+    # loss_diff = torch.norm(a_cg-2) / a_cg.size(0) # torch.exp(net.diff_const)
+    # print('\n', loss_diff)
+    # print('\n loss vamp:', loss)
+    return loss #+ lambda_weight*loss_diff
 
 def loss_vamp_modified(x, net, input, mode_flag):
     print('This method has not fully updated yet according to the new json formatting!')
@@ -195,39 +198,66 @@ def loss_ind(x_mapped, x_init, net, input):
 
     return loss
 
-def loss_diff(x_mapped, x_init, net):
-    if input.example == "cln":
-        print('The independence loss has not yet implemented for Chignolin!')
+def loss_diff(x_mapped, x_init, net, input, mode_flag):
+    if input.example != "lemon":
+        print('The independence loss has not yet implemented for any system but Lemon slice!')
         exit()
-    z = x_mapped[:, :input.slow_cg_dim]
-    v = x_mapped[:, input.slow_cg_dim:]
 
+    # subsampling_rate = 1
+    # x_mapped, _ = net(x_init[::subsampling_rate])
 
-    dy1_dx = torch.autograd.grad(
-    outputs=z, 
-    inputs=x_init, 
-    grad_outputs=torch.ones_like(z), 
-    create_graph=True
-    )[0]
+    # rand_perm = torch.randperm(x_mapped.size(0), device=x_mapped.device)
+    # x_permuted = torch.cat([x_mapped[:, :input.slow_cg_dim], x_mapped[rand_perm, input.slow_cg_dim:]], dim=1)
+    # x_preimage, _ = net.inverse(x_permuted)
 
-    a_cg = 2 * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2)
+    # flag = mode_flag == 'train'
 
-    shift = torch.randint(1, z.size(0), (1,), device=z.device).item()
-    idx = (torch.arange(z.size(0), device=z.device) + shift) % z.size(0)
-    x_permuted = torch.cat([z, v[idx]], dim=1)
-    x_preimage = net.inverse(x_permuted)
-    # z1 = net(x_preimage)[0][:, :1]
+    jacobians = torch.zeros((*x_init.shape,input.slow_cg_dim),device=x_init.device, dtype=x_init.dtype)
 
-    dy1_dx = torch.autograd.grad(
-    outputs=z, 
+    for i in range(input.slow_cg_dim):
+
+        v = torch.zeros_like(x_mapped[:,:input.slow_cg_dim])
+        v[:, i] = 1.0
+
+        # Calculate gradient of the i-th output with respect to x_mapped
+        row_grad = torch.autograd.grad(
+            outputs=x_mapped[:,:input.slow_cg_dim],
+            inputs=x_init,
+            grad_outputs=v,
+            create_graph=True, #flag,
+            retain_graph=True #flag if i==input.slow_cg_dim-1 else True,
+        )[0]
+        
+        jacobians[:,:,i] = row_grad
+
+    jacobians = torch.squeeze(jacobians)
+
+    # dy1_dx_prime = torch.autograd.grad(
+    # outputs=x_mapped[:, :input.slow_cg_dim], 
+    # inputs=x_preimage, 
+    # grad_outputs=torch.ones_like(x_mapped[:, :input.slow_cg_dim]), 
+    # create_graph=True
+    # )[0]
+
+    a_cg = input.diff_const/input.beta * (jacobians[:,0]**2 + jacobians[:,1]**2)
+
+    shift = torch.randint(1, x_mapped.size(0), (1,), device=x_mapped.device).item()
+    idx = (torch.arange(x_mapped.size(0), device=x_mapped.device) + shift) % x_mapped.size(0)
+    x_permuted = torch.cat([x_mapped[:, :input.slow_cg_dim], x_mapped[idx, input.slow_cg_dim:]], dim=1)
+    x_preimage, _ = net.inverse(x_permuted)
+    x_mapped_diff, _ = net(x_preimage)
+
+    dy1_dx_prime = torch.autograd.grad(
+    outputs=x_mapped_diff[:, :input.slow_cg_dim], 
     inputs=x_preimage, 
-    grad_outputs=torch.ones_like(z), 
-    create_graph=False,
+    grad_outputs=torch.ones_like(x_mapped_diff[:, :input.slow_cg_dim]), 
+    create_graph=True,
     )[0]
 
-    a_cg_perm = 2 * (dy1_dx[:,0]**2 + dy1_dx[:,1]**2)
-    exit()
-    loss = torch.mean((a_cg-2)*(a_cg_perm-2))
+    a_cg_perm = input.diff_const/input.beta * (dy1_dx_prime[:,0]**2 + dy1_dx_prime[:,1]**2)
+
+    loss = torch.norm((a_cg-2)*(a_cg_perm-2))
+    
     # loss = torch.norm(a_cg-2) / a_cg.size(0)
     
     # print('loss diff:', loss)
