@@ -6,7 +6,7 @@ import matplotlib as mpl
 from sklearn.model_selection import train_test_split
 import torch
 import os
-from cg_flow.develop.util.scriptutil import load_config, load_config_pydantic
+from cg_flow.develop.util.scriptutil import load_config_pydantic
 from cg_flow.develop.Lemon_Slice import LemonSlice
 from cg_flow.develop.Lemon_Slice_nonsym import LemonSlice as LemonSlice_nonsym
 
@@ -18,6 +18,10 @@ from cg_flow.develop.nn_resnet import train as train_resnet
 from cg_flow.develop.nn_ff_mod import train as train_mod
 from cg_flow.develop.nn_cnf import cnf_init
 from cg_flow.develop.nn_nf import nf_init, NFMap
+# from cg_flow.develop.nn_nf_modified import nf_init as nf_init_modified
+# from cg_flow.develop.nn_nf_modified import NFMap
+
+
 from cg_flow.develop.nn_nf_rff import nf_init_rff
 
 from cg_flow.develop.thermo.losses import compute_empirical_log_p
@@ -104,6 +108,16 @@ def nn_based(X, input):
         )
         net.load_state_dict(checkpoint['model_state_dict'])
         Omega = checkpoint['Omega']
+    elif input.nn_params.nnetwork == 'nf_modified':
+        val_data = torch.utils.data.TensorDataset(X_val)
+        loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size, drop_last=True)
+        net, err_tr, err_val, Omega = nf_init_modified(loader_train, loader_val, input, device)
+        checkpoint = torch.load(
+            os.path.join(input.data_path, f"{input.example}_best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth"),
+            weights_only=False,
+        )
+        net.load_state_dict(checkpoint['model_state_dict'])
+        Omega = checkpoint['Omega']
     elif input.nn_params.nnetwork == 'nf_rff':
         val_data = torch.utils.data.TensorDataset(X_val)
         loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size)
@@ -129,6 +143,8 @@ def nn_based(X, input):
         X_test_mapped, _ = net(X_test_torch)
     elif input.nn_params.nnetwork == 'nf_rff':
         X_test_mapped, _, _ = net(X_test_torch)
+    elif input.nn_params.nnetwork == 'nf_modified':
+        X_test_mapped, _= net(X_test_torch)
     else:
         X_test_mapped = net(X_test_torch)
     
@@ -180,24 +196,40 @@ def nn_based(X, input):
     if x.ndim == 1:
         x = x[:, None]
 
+    # M0, Ml = rf.M_RFF_Generator(x.T, Omega, a=a_cg[None, None, :])# 
+    # M = M0.T @ M0
+    # eig_vals, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
+    # print(eig_vals[:5])
+    # print(1/eig_vals[1:4])
+
+    a_con = np.exp(net.diff_const.detach().cpu().numpy())[0]
+    M0, Ml = rf.M_RFF_Generator(x.T, Omega, a=a_con) # 
+    M = M0.T @ M0
+    eig_vals_const, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
+    print(1/eig_vals_const[1:4])
+    print(torch.exp(net.diff_const))
+
     M0, Ml = rf.M_RFF_Generator(x.T, Omega, a=a_cg[None, None, :])# 
     M = M0.T @ M0
     eig_vals, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
     print(eig_vals[:5])
     print(1/eig_vals[1:4])
 
+
+
     W = M0 @ W
     W[:, 0] = np.mean(W[:, 0])
 
     n_clusters = min(4,Lr.shape[1])
     print(f'Number of clusters: {n_clusters}')
-    # print(net.diff_const)
+
     chi, _ = _pcca_connected_isa(W[:, :n_clusters], n_clusters=n_clusters)
     # chi = None
   
     np.savez(input.data_path+f'/lemon_error_{input.nn_params.nnetwork}.npz', err_tr=err_tr,
               err_val=err_val, test_data=X_test, test_data_mapped=X_test_mapped.detach().cpu().numpy(), 
-              chi=chi, W=W, a_cg=a_cg, its=1/eig_vals[1:input.n_clusters+1])
+              chi=chi, W=W, a_cg=a_cg, its=1/eig_vals[1:input.n_clusters+1], 
+              its_const=1/eig_vals_const[1:input.n_clusters+1], diff_const=a_con)
 
 def plotting(input):
 
@@ -280,11 +312,14 @@ def plotting(input):
 
     its_edmd = np.load(input.data_path+f'/{input.example}_edmd_beta_{input.beta:.2f}.npy')
     cg_res = np.load(input.data_path+f'/{input.example}_error_{input.nn_params.nnetwork}.npz')
+    its_learned = cg_res['its']
+    its_const_learned = cg_res['its_const']
 
     plt.figure()
     plt.errorbar(np.arange(1,4), np.mean(its_edmd,axis=1), yerr=np.std(its_edmd,axis=1), fmt='o-', capsize=6, label='EDMD - Reference')  
     plt.errorbar(np.arange(1,4), np.mean(gedmd_ref['its'],axis=1), yerr=np.std(gedmd_ref['its'],axis=1), fmt='o-', capsize=6, label='gEDMD - Reference')    
-    plt.plot(np.arange(1,len(cg_res['its'])+1), cg_res['its'], 'o-', label='gEDMD - Learned CG Map')  
+    plt.plot(np.arange(1,len(its_learned)+1), its_learned, 'o-', label='gEDMD - Lear. CG')  
+    plt.plot(np.arange(1,len(its_const_learned)+1), its_const_learned, 'o-', label='gEDMD - Lear. CG - Const. diff.')  
     plt.xticks(np.arange(1,4))
     plt.xlabel('Timescale Index')
     plt.ylabel('Implied Timescale')
@@ -324,7 +359,25 @@ def plotting(input):
 
     plt.figure(figsize=(12,6))
     plt.subplot(1,2,1)
-    plt.scatter(*data, c=a_cg, s=10, vmax=3)
+    plt.scatter(*data_mapped, c=a_cg, s=10, vmax=3)
+    plt.colorbar()
+    plt.ylabel('RC 2')
+    plt.xlabel('RC 1')
+    plt.title('$a_{11}$')
+    plt.tight_layout()
+    plt.subplot(1,2,2)
+    plt.scatter(*data_mapped, c=a_cg, s=10)
+    plt.colorbar()
+    plt.ylabel('RC 2')
+    plt.xlabel('RC 1')
+    plt.title('$a_{11}$')
+    plt.tight_layout()
+    plt.savefig(f'figures/{input.example}/{input.example}_diffusion.png')
+    plt.close()
+
+    plt.figure(figsize=(12,6))
+    plt.subplot(1,2,1)
+    plt.scatter(*data, c=a_cg, s=10, vmax=4)
     plt.colorbar()
     plt.ylabel('RC 2')
     plt.xlabel('RC 1')
@@ -337,7 +390,7 @@ def plotting(input):
     plt.xlabel('RC 1')
     plt.title('$a_{11}$')
     plt.tight_layout()
-    plt.savefig(f'figures/{input.example}/{input.example}_diffusion.png')
+    plt.savefig(f'figures/{input.example}/{input.example}_diffusion_xy.png')
     plt.close()
 
     plt.figure()
@@ -489,8 +542,13 @@ if __name__ == "__main__":
 
     # EDMD_analysis([cg_data_full[None,:]], 1, 10, 4, input)
 
-    # nn_based(X_full, input)
+    nn_based(X_full, input)
     # main()
-    # tests(X_full, input)
+    tests(X_full, input)
+
+    # from cg_flow.develop.eff_diff import eff_diff, eff_diff_minimization
+    # eff_diff(X_pol_full[:,::10])
+    # eff_diff_minimization(X_pol_full[:,::50])
+
     plotting(input)
 

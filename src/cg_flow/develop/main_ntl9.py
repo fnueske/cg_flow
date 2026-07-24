@@ -68,9 +68,11 @@ def edmd_analysis(tica_data, lagtimes, input):
 
 def nn_based(x, diff_mat, input):
 
-    stride = 2
+    stride = 4
     tica_data_concat_sampled = x[:,::stride]
     diff_mat_sampled = diff_mat[...,::stride]
+
+    print('data size: ', tica_data_concat_sampled.shape)
 
     if input.order_swapped:
         tica_data_concat_sampled = tica_data_concat_sampled[::-1]
@@ -141,6 +143,13 @@ def nn_based(x, diff_mat, input):
     # exit()
     x = X_test_mapped[:,:input.slow_cg_dim].detach().cpu().numpy()
 
+    a_con = np.exp(net.diff_const.detach().cpu().numpy())[0]
+    M0, Ml = rf.M_RFF_Generator(x.T, Omega, a=a_con) # 
+    M = M0.T @ M0
+    eig_vals_const, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
+    print(1/eig_vals_const[1:4])
+    print(torch.exp(net.diff_const))
+
     M0, Ml = rf.M_RFF_Generator(x.T, Omega, a=a_cg)# 
     M = M0.T @ M0
     eig_vals, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
@@ -155,62 +164,63 @@ def nn_based(x, diff_mat, input):
 
     np.savez(input.data_path+f'/{input.example}_error_{input.nn_params.nnetwork}.npz', err_tr=err_tr,
                 err_val=err_val, test_data=X_test.detach().cpu().numpy(), test_data_mapped=x, 
-                chi=chi, W=W, a_cg=a_cg, its=1/eig_vals[1:input.n_clusters+1])
+                chi=chi, W=W, a_cg=a_cg, its=1/eig_vals[1:input.n_clusters+1],
+                its_const=1/eig_vals_const[1:input.n_clusters+1], diff_const=a_con)
+    
+    # x = X_test_mapped.detach().cpu().numpy()
+    # print(x.shape)
+    # r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,1])
+    # print(f"Pearson r: {r:.4f}")
+    # print(f"P-value: {p_value:.4f}")
 
-    x = X_test_mapped.detach().cpu().numpy()
-    print(x.shape)
-    r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,1])
-    print(f"Pearson r: {r:.4f}")
-    print(f"P-value: {p_value:.4f}")
+    # r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,2])
+    # print(f"Pearson r: {r:.4f}")
+    # print(f"P-value: {p_value:.4f}")
 
-    r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,2])
-    print(f"Pearson r: {r:.4f}")
-    print(f"P-value: {p_value:.4f}")
+    # contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 1], bins=5)
 
-    contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 1], bins=5)
+    # # 2. Perform the Chi-squared test of independence
+    # chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
 
-    # 2. Perform the Chi-squared test of independence
-    chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
+    # print(f"Chi-squared Statistic: {chi2:.4f}")
+    # print(f"P-value: {p_val:.4f}")
+    # print(f"Degrees of Freedom: {dof}")
 
-    print(f"Chi-squared Statistic: {chi2:.4f}")
-    print(f"P-value: {p_val:.4f}")
-    print(f"Degrees of Freedom: {dof}")
+    # contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 2], bins=10)
 
-    contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 2], bins=10)
+    # # 2. Perform the Chi-squared test of independence
+    # chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
 
-    # 2. Perform the Chi-squared test of independence
-    chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
+    # print(f"Chi-squared Statistic: {chi2:.4f}")
+    # print(f"P-value: {p_val:.4f}")
+    # print(f"Degrees of Freedom: {dof}")
 
-    print(f"Chi-squared Statistic: {chi2:.4f}")
-    print(f"P-value: {p_val:.4f}")
-    print(f"Degrees of Freedom: {dof}")
+    # x = X_test.detach().cpu().numpy()
+    # print(x.shape)
+    # r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,1])
+    # print(f"Pearson r: {r:.4f}")
+    # print(f"P-value: {p_value:.4f}")
 
-    x = X_test.detach().cpu().numpy()
-    print(x.shape)
-    r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,1])
-    print(f"Pearson r: {r:.4f}")
-    print(f"P-value: {p_value:.4f}")
+    # r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,2])
+    # print(f"Pearson r: {r:.4f}")
+    # print(f"P-value: {p_value:.4f}")
 
-    r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,2])
-    print(f"Pearson r: {r:.4f}")
-    print(f"P-value: {p_value:.4f}")
+    # contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 1], bins=10)
 
-    contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 1], bins=10)
+    # chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
 
-    chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
+    # print(f"Chi-squared Statistic: {chi2:.4f}")
+    # print(f"P-value: {p_val:.4f}")
+    # print(f"Degrees of Freedom: {dof}")
 
-    print(f"Chi-squared Statistic: {chi2:.4f}")
-    print(f"P-value: {p_val:.4f}")
-    print(f"Degrees of Freedom: {dof}")
+    # contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 2], bins=10)
 
-    contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 2], bins=10)
+    # # 2. Perform the Chi-squared test of independence
+    # chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
 
-    # 2. Perform the Chi-squared test of independence
-    chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
-
-    print(f"Chi-squared Statistic: {chi2:.4f}")
-    print(f"P-value: {p_val:.4f}")
-    print(f"Degrees of Freedom: {dof}")
+    # print(f"Chi-squared Statistic: {chi2:.4f}")
+    # print(f"P-value: {p_val:.4f}")
+    # print(f"Degrees of Freedom: {dof}")
     
 def plotting(tica_data_concat, diff_mat, eigfunc, input):
 
@@ -343,16 +353,19 @@ def plotting(tica_data_concat, diff_mat, eigfunc, input):
 
     # eigs_ref = [1.15199387e-01, 6.98478635e-01, 9.56637896e-01] # Just as a reference     
     gedmd_ref = np.load(input.data_path+f'/{input.example}_gedmd_{input.cg_dim}tic.npz')
+    its_learned = cg_res['its']
+    its_const_learned = cg_res['its_const']
 
     plt.figure()
-    plt.errorbar(np.arange(1,input.n_clusters+1), np.mean(gedmd_ref['its'], axis=1), yerr=np.std(gedmd_ref['its'], axis=1), capsize=5)
+    plt.errorbar(np.arange(1,input.n_clusters+1), np.mean(gedmd_ref['its'], axis=1), yerr=np.std(gedmd_ref['its'], axis=1), capsize=5, label='gEDMD')
     # plt.plot(np.arange(1,input.n_clusters+1), [1/x for x in eigs_ref], 'o-', label='gEDMD')  
-    plt.plot(np.arange(1,input.n_clusters+1), cg_res['its'], 'o-', label='gEDMD - Learned CG Map')  
+    plt.plot(np.arange(1,len(its_learned)+1), its_learned, 'o-', label='gEDMD - Lear. CG')  
+    plt.plot(np.arange(1,len(its_const_learned)+1), its_const_learned, 'o-', label='gEDMD - Lear. CG - Const. diff.')  
     plt.xticks(np.arange(1,4))
     plt.xlabel('Timescale Index')
     plt.ylabel('Implied Timescale')
     plt.yscale('log')
-    plt.ylim([0.1,30])
+    # plt.ylim([0.1,30])
     plt.legend()
     plt.tight_layout()
     plt.savefig(f'figures/{input.example}/{input.example}_its.png')
@@ -511,9 +524,9 @@ def tests(x, input):
     x_torch = torch.tensor(x_subsampled, device=device, dtype = torch.float64, requires_grad=True)
     net = NFMap(d=input.cg_dim, n_clusters=input.n_clusters, n_layers=input.nn_params.n_layers, hidden_dim=input.nn_params.hidden_size).to(device).double()
 
-    for i in range(input.nn_params.epochs):
+    for i in range(input.nn_params.epochs//2):
         checkpoint = torch.load(
-                os.path.join(input.data_path, f"checkpoints/{input.example}/model_{input.nn_params.nnetwork}_{input.nn_params.loss}_epoch{i}.pth"),
+                os.path.join(input.data_path, f"checkpoints/{input.example}/model_{input.nn_params.nnetwork}_{input.nn_params.loss}_epoch{2*i}.pth"),
                 weights_only=False,
         )
         net.load_state_dict(checkpoint['model_state_dict'])
@@ -523,7 +536,7 @@ def tests(x, input):
         plt.figure()
         plt.scatter(*x_mapped[:,:input.slow_cg_dim].detach().cpu().numpy().T)
         plt.tight_layout()
-        plt.savefig(f'figures/checkpoints/{input.example}/epoch{i}.png')
+        plt.savefig(f'figures/checkpoints/{input.example}/epoch{2*i}.png')
         plt.close()
 
 def tica(x):

@@ -30,8 +30,8 @@ def M_RFF_Generator(X, Omega, a=1.0):
     # Compute Feature feature matrix:
     arg = torch.matmul(X, Omega)
     M = torch.cat([torch.cos(arg), torch.sin(arg)],dim=1) 
-
-    if isinstance(a, torch.Tensor) and a.dim() == 0:
+    
+    if isinstance(a, torch.Tensor) and a.dim() == 1:
         DV = torch.cat([torch.einsum("ij, gj -> ijg", Omega, -torch.sin(arg)),torch.einsum("ij, gj -> ijg", Omega, torch.cos(arg))],dim=1)
         ML_aux = (0.5) * DV * a
         ML = torch.tensordot(ML_aux, DV, dims=[(0, 2), (0, 2)])

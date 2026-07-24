@@ -129,9 +129,9 @@ def loss_vamp_modified(x, net, input, mode_flag):
     return loss
 
 def loss_ind(x_mapped, x_init, net, input):
-    if input.example == "cln":
-        print('The independence loss has not yet implemented for Chignolin!')
-        exit()
+    # if input.example == "cln":
+    #     print('The independence loss has not yet implemented for Chignolin!')
+    #     exit()
     subsampling_rate = 10
     x_mapped, log_det_J = net(x_init[::subsampling_rate])
 
@@ -198,10 +198,7 @@ def loss_ind(x_mapped, x_init, net, input):
 
     return loss
 
-def loss_diff(x_mapped, x_init, net, input, mode_flag):
-    if input.example != "lemon":
-        print('The independence loss has not yet implemented for any system but Lemon slice!')
-        exit()
+def loss_diff(x_mapped, x_init, net, diff_traj, input, mode_flag):
 
     # subsampling_rate = 1
     # x_mapped, _ = net(x_init[::subsampling_rate])
@@ -239,7 +236,15 @@ def loss_diff(x_mapped, x_init, net, input, mode_flag):
     # create_graph=True
     # )[0]
 
-    a_cg = input.diff_const/input.beta * (jacobians[:,0]**2 + jacobians[:,1]**2)
+    # a_cg = input.diff_const/input.beta * (jacobians[:,0]**2 + jacobians[:,1]**2)
+
+    if input.example == "lemon":
+        a_cg = input.diff_const/input.beta * (jacobians[:,0]**2 + jacobians[:,1]**2) 
+        a_cg = a_cg[None, None, :]
+    else:
+        a_cg_aux = input.diff_const * torch.einsum("ijl, ijk -> ikl", diff_traj, jacobians)
+        a_cg = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
+        a_cg = a_cg.permute(1,2,0)
 
     shift = torch.randint(1, x_mapped.size(0), (1,), device=x_mapped.device).item()
     idx = (torch.arange(x_mapped.size(0), device=x_mapped.device) + shift) % x_mapped.size(0)
@@ -254,14 +259,77 @@ def loss_diff(x_mapped, x_init, net, input, mode_flag):
     create_graph=True,
     )[0]
 
-    a_cg_perm = input.diff_const/input.beta * (dy1_dx_prime[:,0]**2 + dy1_dx_prime[:,1]**2)
+    # a_cg_perm = input.diff_const/input.beta * (dy1_dx_prime[:,0]**2 + dy1_dx_prime[:,1]**2)
 
-    loss = torch.norm((a_cg-2)*(a_cg_perm-2))
+    if input.example == "lemon":
+        a_cg_perm = input.diff_const/input.beta * (jacobians[:,0]**2 + jacobians[:,1]**2) 
+        a_cg_perm = a_cg_perm[None, None, :]
+    else:
+        a_cg_aux = input.diff_const * torch.einsum("ijl, ijk -> ikl", diff_traj, jacobians)
+        a_cg_perm = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
+        a_cg_perm = a_cg_perm.permute(1,2,0)
+
+    loss = torch.norm((a_cg-torch.exp(net.diff_const))*(a_cg_perm-torch.exp(net.diff_const)))
     
     # loss = torch.norm(a_cg-2) / a_cg.size(0)
     
     # print('loss diff:', loss)
 
+    return loss
+
+def loss_diff_mod(x_mapped, x, net, omega, diff_traj, input):
+
+
+    omega = torch.from_numpy(omega).to(x_mapped.device).to(x_mapped.dtype)
+
+    jacobians = torch.zeros((*x.shape,input.slow_cg_dim),device=x.device, dtype=x.dtype)
+
+    for i in range(input.slow_cg_dim):
+
+        v = torch.zeros_like(x_mapped[:,:input.slow_cg_dim])
+        v[:, i] = 1.0
+
+        # Calculate gradient of the i-th output with respect to x_mapped
+        row_grad = torch.autograd.grad(
+            outputs=x_mapped[:,:input.slow_cg_dim],
+            inputs=x,
+            grad_outputs=v,
+            create_graph=True,
+            retain_graph= True # flag if i==input.slow_cg_dim-1 else True,
+        )[0]
+        
+        jacobians[:,:,i] = row_grad
+
+    jacobians = torch.squeeze(jacobians)
+    # print(jacobians.shape)
+
+    if input.example == "lemon":
+        a_cg = input.diff_const/input.beta * (jacobians[:,0]**2 + jacobians[:,1]**2) 
+        a_cg = a_cg[None, None, :]
+    else:
+        a_cg_aux = input.diff_const * torch.einsum("ijl, ijk -> ikl", diff_traj, jacobians)
+        a_cg = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
+        a_cg = a_cg.permute(1,2,0)
+
+    M0, Ml = rf.M_RFF_Generator(x_mapped[:,:input.slow_cg_dim], omega, a=a_cg) 
+    M = torch.matmul(M0.t(), M0)
+    
+    Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=2*input.n_clusters, r_min=input.n_clusters)
+    loss_a_loc = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+    # eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1), r_min=input.n_clusters) #  
+    # loss_a_loc = torch.sum(eigs[1:input.n_clusters]**2)
+
+    M0, Ml = rf.M_RFF_Generator(x_mapped[:,:input.slow_cg_dim], omega, a=torch.exp(net.diff_const)) 
+    M = torch.matmul(M0.t(), M0)
+
+    Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=2*input.n_clusters, r_min=input.n_clusters)
+    loss_a_con = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
+    # eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1), r_min=input.n_clusters) #  
+    # loss_a_con = torch.sum(eigs[1:input.n_clusters]**2)
+
+    loss = torch.norm(loss_a_loc - loss_a_con)
+    # print(loss)
+    # exit()
     return loss
 
 def loss_polar(x_mapped, x):
