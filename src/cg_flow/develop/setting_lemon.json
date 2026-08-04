@@ -5,8 +5,8 @@
     "cg_dim":2,
     "slow_cg_dim":1,
     "n_clusters":4,
-    "rff_sigma":1,
-    "rff_nfeat": 100,
+    "rff_sigma": 1,
+    "rff_nfeat": 150,
     "example": "lemon",
     "beta": 1,
     "new_data": false,
@@ -14,11 +14,11 @@
     "nn_params":{
         "retrain": true,
         "loss": "slow_fast",
-        "nnetwork": "nf",
+        "nnetwork": "ff",
         "hidden_size": 64,
-        "epochs": 150,
-        "initial_lr": 2e-4,
+        "epochs": 100,
+        "initial_lr": 5e-4,
         "n_layers": 10,
-        "batch_size": 2000
+        "batch_size": 4000
     }
 }

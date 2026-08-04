@@ -13,7 +13,7 @@ from cg_flow.develop.Lemon_Slice_nonsym import LemonSlice as LemonSlice_nonsym
 from cg_flow.develop.data_preparation import data_loader
 import cg_flow.develop.RFF as rf
 from cg_flow.develop.util.pcca import _pcca_connected_isa
-from cg_flow.develop.nn_ff import train as train_ff
+from cg_flow.develop.nn_ff import ff_init
 from cg_flow.develop.nn_resnet import train as train_resnet
 from cg_flow.develop.nn_ff_mod import train as train_mod
 from cg_flow.develop.nn_cnf import cnf_init
@@ -87,11 +87,11 @@ def nn_based(X, input):
     batch_size = input.nn_params.batch_size
     train_data = torch.utils.data.TensorDataset(X_tr)
     loader_train = torch.utils.data.DataLoader(train_data, batch_size = batch_size, drop_last=True)  
-    
-
+    val_data = torch.utils.data.TensorDataset(X_val)
+    loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size, drop_last=True)
 
     if input.nn_params.nnetwork == 'ff':
-        net, err_tr, err_val, Omega = train_ff(loader_train, X_val, input)
+        net, err_tr, err_val, Omega = ff_init(loader_train, loader_val, input, device)
     elif input.nn_params.nnetwork == 'resnet':
         net, err_tr, err_val, Omega = train_resnet(loader_train, X_val, input)
     elif input.nn_params.nnetwork == 'cnf':
@@ -99,8 +99,7 @@ def nn_based(X, input):
         net.load_state_dict(torch.load(os.path.join(input.data_path,f'best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth'),
                             weights_only=True))
     elif input.nn_params.nnetwork == 'nf':
-        val_data = torch.utils.data.TensorDataset(X_val)
-        loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size, drop_last=True)
+        
         net, err_tr, err_val, Omega = nf_init(loader_train, loader_val, input, device)
         checkpoint = torch.load(
             os.path.join(input.data_path, f"{input.example}_best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth"),
@@ -359,15 +358,22 @@ def plotting(input):
 
     plt.figure(figsize=(12,6))
     plt.subplot(1,2,1)
-    plt.scatter(*data_mapped, c=a_cg, s=10, vmax=3)
+
+    if data_mapped.shape[0] == 1:
+        plt.scatter(data_mapped[0], a_cg, s=10, vmax=3)
+    else:
+        plt.scatter(*data_mapped, c=a_cg, s=10, vmax=3)
     plt.colorbar()
     plt.ylabel('RC 2')
     plt.xlabel('RC 1')
     plt.title('$a_{11}$')
     plt.tight_layout()
     plt.subplot(1,2,2)
-    plt.scatter(*data_mapped, c=a_cg, s=10)
-    plt.colorbar()
+    if data_mapped.shape[0] == 1:
+        plt.scatter(data_mapped[0], a_cg, s=10)
+    else:
+        plt.scatter(*data_mapped, c=a_cg, s=10)
+        plt.colorbar()
     plt.ylabel('RC 2')
     plt.xlabel('RC 1')
     plt.title('$a_{11}$')
@@ -404,20 +410,18 @@ def plotting(input):
     plt.tight_layout()
     plt.savefig(f'figures/lemon/lemon_loss_{input.nn_params.loss}.png')
     plt.close()
-
-    data = cg_res['test_data']
-    data_mapped = cg_res['test_data_mapped']
     
     plt.figure()
-    plt.scatter(*data.T)
+    plt.scatter(*data)
     plt.tight_layout()
     plt.savefig(f'figures/lemon/lemon_samples_cg.png')
     plt.close()
 
     plt.figure()
-    plt.scatter(*data_mapped.T)
-    # plt.scatter(*data.T)
-    # plt.plot(data_mapped[:,0])
+    if data_mapped.shape[0] == 1:
+        plt.scatter(np.arange(data_mapped.shape[1]), data_mapped[0])
+    else:   
+        plt.scatter(*data_mapped)
     plt.xlabel('RC1')
     plt.ylabel('RC2', rotation=0)
     plt.tight_layout()
@@ -443,7 +447,7 @@ def plotting(input):
     pcca_tol = 0.7
     for ii in range(cg_res['chi'].shape[1]):
         ind = np.where(cg_res['chi'][:,ii] >= pcca_tol)[0]
-        plt.scatter(data[ind, 0],data[ind, 1], marker=marker[ii])     
+        plt.scatter(data[0, ind],data[1, ind], marker=marker[ii])     
     # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
     #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
     plt.xlabel('x')
@@ -471,8 +475,10 @@ def plotting(input):
     marker = ['o', '^', '*', 's']
     for ii in range(cg_res['chi'].shape[1]):
         ind = np.where(cg_res['chi'][:,ii] >= pcca_tol)[0]
-        plt.scatter(data_mapped[ind, 0],data_mapped[ind, 1], marker=marker[ii]) 
-        # plt.scatter(ind, data_mapped[ind, 0], marker=marker[ii])     
+        if data_mapped.shape[0] == 1:
+            plt.scatter(ind, data_mapped[0, ind], marker=marker[ii])     
+        else:
+            plt.scatter(data_mapped[0, ind],data_mapped[1, ind], marker=marker[ii]) 
     
     # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
     #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
@@ -544,7 +550,7 @@ if __name__ == "__main__":
 
     nn_based(X_full, input)
     # main()
-    tests(X_full, input)
+    # tests(X_full, input)
 
     # from cg_flow.develop.eff_diff import eff_diff, eff_diff_minimization
     # eff_diff(X_pol_full[:,::10])
