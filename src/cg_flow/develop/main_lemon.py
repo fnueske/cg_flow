@@ -81,7 +81,7 @@ def nn_based(X, input):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     X_tr, X_val = train_test_split(X, train_size=0.5)
-
+    print(X_tr.shape)
     X_tr = torch.tensor(X_tr,  device=device, dtype = torch.float64)
     X_val = torch.tensor(X_val, device=device, dtype = torch.float64, requires_grad=True)
     batch_size = input.nn_params.batch_size

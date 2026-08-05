@@ -48,7 +48,7 @@ def train_ff(net, loader_train, loader_val, input, device):
         int(input.rff_nfeat),
         float(input.rff_sigma),
     )
-    lambda_weight_diff = 0.1 # 0.4 works for lemon, 2 for new diff_con of ntl9
+    lambda_weight_diff = 1 # 0.4 works for lemon, 2 for new diff_con of ntl9
 
 
     if input.nn_params.retrain:
@@ -57,10 +57,10 @@ def train_ff(net, loader_train, loader_val, input, device):
         # net_params = [p for p in net.parameters() if p is not net.diff_const]
         # optimizer = torch.optim.AdamW([
         #     {'params': net_params, 'lr': initial_lr},  # Standard LR for the network
-        #     {'params': [net.diff_const], 'lr': 1e-3}                # Larger LR for the scalar parameter
+        #     {'params': [net.diff_const], 'lr': 1e-2}                # Larger LR for the scalar parameter
         # ])
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, factor=0.8, patience=5, min_lr=1e-6, cooldown=5
+            optimizer, factor=0.6, patience=5, min_lr=1e-6, cooldown=5
         )
         best_val_loss = float("inf")
         epoch_train_losses, epoch_val_losses = [], []
@@ -94,9 +94,9 @@ def train_ff(net, loader_train, loader_val, input, device):
                     if loss_name == "polar":
                         loss = loss_polar(output, data)
                     elif loss_name == "slow_fast":
-                        loss = loss_vamp(output, data, net, Omega, diff_jac, input=input, mode_flag="train")
-                        # loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + \
-                        #       lambda_weight_diff* loss_diff_mod(output, data, net, Omega, diff_jac, input)
+                        # loss = loss_vamp(output, data, net, Omega, diff_jac, input=input, mode_flag="train")
+                        loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + \
+                              lambda_weight_diff* loss_diff_mod(output, data, net, Omega, diff_jac, input)
 
                     else:
                         raise ValueError(f"Unknown loss: {loss_name}")
@@ -131,10 +131,10 @@ def train_ff(net, loader_train, loader_val, input, device):
                     if loss_name == "polar":
                         val_loss = loss_polar(output_val, data_val)
                     elif loss_name == "slow_fast":
-                        val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input=input, mode_flag="val")
-                        # loss1 = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val')
-                        # loss2 = lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, input)
-                        # val_loss = loss1 + loss2
+                        # val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input=input, mode_flag="val")
+                        loss1 = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val')
+                        loss2 = lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, input)
+                        val_loss = loss1 + loss2
                         
                     else:
                         raise ValueError(f"Unknown loss: {loss_name}")
