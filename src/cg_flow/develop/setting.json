@@ -2,11 +2,11 @@
     "data_path": "results",
     "dt":0.001,
     "return_dlogp": false,
-    "cg_dim":5,
+    "cg_dim":10,
     "slow_cg_dim":2,
     "n_clusters":3,
-    "rff_sigma":1,
-    "rff_nfeat": 200,
+    "rff_sigma":2,
+    "rff_nfeat": 400,
     "order_swapped": true,
     "example": "ntl9",
     "lemon_params":{
@@ -17,16 +17,15 @@
     "cln_params":{
     },
     "ntl9_params":{
-
     },
     "nn_params":{
         "retrain": true,
         "loss": "slow_fast",
         "nnetwork": "nf",
         "hidden_size": 64,
-        "epochs": 200,
+        "epochs": 100,
         "initial_lr": 2e-4,
         "n_layers": 10,
-        "batch_size": 10000
+        "batch_size": 8000
     }
 }

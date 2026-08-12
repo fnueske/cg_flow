@@ -525,6 +525,8 @@ if __name__ == "__main__":
     # Generating or loading data 
     with open('data/cln/cln_atomic.pkl', 'rb') as f:
         data = pickle.load(f)
+        print(data.keys())
+        exit()
         x_atomic = np.concatenate(([traj.xyz[:, CA_atoms] for traj in data['x']]), axis=0)[::delta]
     x_ca = [md.compute_distances(t,CA_pairs)[::delta] for t in data['x']]
     x_ca_mean = np.concatenate(x_ca,axis=0).mean(axis=0)
@@ -550,10 +552,11 @@ if __name__ == "__main__":
         eigfunc = data['eigfunc']
         diff_mat = np.load(input.data_path+f'/{input.example}_diff.npy')
 
+
     input.cg_dim = 4
     tica_data = tica_data[:input.cg_dim]
     diff_mat = diff_mat[:input.cg_dim,:input.cg_dim]
-
+    
     # gedmd_analysis(tica_data, diff_mat, input)
 
     # EDMD_analysis([cg_data_full[None,:]], 1, 10, 4, input)

@@ -1,0 +1,22 @@
+{
+    "data_path": "results",
+    "dt":0.001,
+    "return_dlogp": false,
+    "cg_dim":10,
+    "slow_cg_dim":2,
+    "n_clusters":3,
+    "rff_sigma": 3,
+    "rff_nfeat": 300,
+    "order_swapped": false,
+    "example": "ntl9_fullspace",
+    "nn_params":{
+        "retrain": true,
+        "loss": "slow_fast",
+        "nnetwork": "nf",
+        "hidden_size": 32,
+        "epochs": 50,
+        "initial_lr": 2e-4,
+        "n_layers": 6,
+        "batch_size": 4000
+    }
+}

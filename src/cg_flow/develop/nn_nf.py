@@ -253,12 +253,12 @@ def train_nf(net, loader_train, loader_val, input, device):
     # exit()
     if input.nn_params.retrain:
         epochs = input.nn_params.epochs
-        # optimizer = torch.optim.Adam(net.parameters(), lr=input.nn_params.initial_lr) 
-        net_params = [p for p in net.parameters() if p is not net.diff_const]
-        optimizer = torch.optim.Adam([
-            {'params': net_params, 'lr': input.nn_params.initial_lr},  # Standard LR for the network
-            {'params': [net.diff_const], 'lr': 5e-3}                # Larger LR for the scalar parameter
-        ])
+        optimizer = torch.optim.Adam(net.parameters(), lr=input.nn_params.initial_lr) 
+        # net_params = [p for p in net.parameters() if p is not net.diff_const]
+        # optimizer = torch.optim.Adam([
+        #     {'params': net_params, 'lr': input.nn_params.initial_lr},  # Standard LR for the network
+        #     {'params': [net.diff_const], 'lr': 5e-3}                # Larger LR for the scalar parameter
+        # ])
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, factor=0.8, patience=8, min_lr=1e-5
         )
@@ -311,9 +311,9 @@ def train_nf(net, loader_train, loader_val, input, device):
                     elif input.nn_params.loss == "slow_fast":
                         # loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + lambda_weight_ind*loss_ind(output, data, net, input) +\
                         #     lambda_weight_diff* loss_diff(output, data, net, diff_jac, input, mode_flag='train') # lambda_weight, - 0.1 * torch.mean(log_det) #+ 1*loss_ind(output, data, F_theta, net) #+ loss_diff(output, data, net) 
-                        loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + lambda_weight_diff* loss_diff_mod(output, data, net, Omega, diff_jac, input)
+                        # loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + lambda_weight_diff* loss_diff_mod(output, data, net, Omega, diff_jac, input)
                         # loss = lambda_weight_diff* loss_diff_mod(output, data, net, Omega, diff_jac, input)
-                        # loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train')
+                        loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train')
                     else:
                         raise ValueError(f"Unknown loss: {input.loss}")
                 except torch._C._LinAlgError:
@@ -355,10 +355,10 @@ def train_nf(net, loader_train, loader_val, input, device):
                         #             lambda_weight_diff* loss_diff(output_val, data_val, net, diff_jac_val, input, mode_flag='val') # # lambda_weight,- 0.1 * torch.mean(log_det) #+ 1*loss_ind(output_val, data_val, F_theta, net) #+ loss_diff(output_val, batch[0], net)
                         # val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val') + lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, input)
                         loss1 = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val')
-                        loss2 = lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, input)
+                        # loss2 = lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, input)
 
-                        val_loss = loss1 + loss2
-                        # val_loss = loss1
+                        # val_loss = loss1 + loss2
+                        val_loss = loss1
 
                         # # val_loss = lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, input)
                         # if epoch%10 == 0: 

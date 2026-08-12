@@ -1,7 +1,9 @@
 from sklearn.mixture import GaussianMixture
-
 import torch
 import torch.distributions as dist
+import jax.numpy as jnp
+from jax import jacrev, vmap, jit
+from functools import partial
 
 class PyTorchGMM(torch.nn.Module):
     def __init__(self, n_components, dim):
@@ -58,3 +60,112 @@ def GaussianMixtureModel(x):
     
     return gmm
 
+# def dihedrals_(xyz,atom_ind):  
+#     """ Definition of backbone dihedrals
+#     Parameters:
+#     -----------
+#     xyz, ndarray(m, natoms, 3):     m snapshots of the Euclidean coordinates of natoms
+#                                     atoms in a molecule.
+#     atom_ind, ndarray(ndih, 4):     list of the indices of the four atoms spanning each
+#                                     dihedral in xyz.    
+#     Returns:
+#     -------
+#     dih_ang, ndarray (m, ndih):  dihedral angles for all natoms
+#     -------
+#     Example:
+#     atom_ind = np.array([[4, 6, 8, 14],
+#                      [6, 8, 14, 16]])
+#     x = random.normal(0,1,size=(3,16*3)) 
+
+#     dihedral_angles = vmap(partial(compute_dihedrals, atom_ind=atom_ind),in_axes=(0,), out_axes=0)(x) 
+
+#     """
+#     # Number of dihedrals
+#     dih_num = atom_ind.shape[0]
+#     dih_ang = []
+
+#     for counter in range(dih_num):
+#         ix10 = atom_ind[counter, [0, 1]]
+#         ix21 = atom_ind[counter, [1, 2]]
+#         ix32 = atom_ind[counter, [2, 3]]
+        
+#         u1 = jnp.diff(xyz[ix10], axis=0)
+#         u2 = jnp.diff(xyz[ix21], axis=0)
+#         u3 = jnp.diff(xyz[ix32], axis=0)
+#         aux = jnp.cross(u2,u3)
+
+#         dih_ang.append(jnp.arctan2(jnp.linalg.norm(u2,axis=-1)*jnp.inner(u1,aux),jnp.inner(jnp.cross(u1,u2),aux)))
+
+#     return jnp.array(dih_ang).squeeze()
+
+
+def compute_dihedrals(xyz,atom_ind):  
+
+    # dihedral_angles = vmap(partial(dihedrals_, atom_ind=atom_ind),in_axes=(0,), out_axes=0)(xyz) 
+    dihedral_angles = jit(vmap(dihedrals, in_axes=(0, None), out_axes=0))(xyz, atom_ind)
+
+    return dihedral_angles
+
+def compute_dihedrals_derivatives(xyz, atom_ind):
+    """ Definition of backbone dihedrals
+    Parameters:
+    -----------
+    xyz, ndarray(m, natoms, 3):     m snapshots of the Euclidean coordinates of natoms
+                                    atoms in a molecule.
+    atom_ind, ndarray(ndih, 4):     list of the indices of the four atoms spanning each
+                                    dihedral in xyz.    
+    Returns:
+    -------
+    Jac, ndarray (m, ndih, natoms * 3):  Derivatives of the dihedral angles w.r.t. 
+                                         all atomistic coordinates.
+    -------
+    Example:
+    atom_ind = np.array([[4, 6, 8, 14],
+                     [6, 8, 14, 16]])
+    x = random.normal(0,1,size=(3,16*3)) 
+
+    Jac = vmap(jacrev(partial(compute_dihedrals,atom_ind=atom_ind),argnums=(0)), in_axes=(0,), out_axes=0)(x) 
+    """
+
+    Jac = jit(vmap(jacrev(dihedrals,argnums=(0)), in_axes=(0,None), out_axes=0))(xyz, atom_ind) 
+
+    return Jac
+
+def dihedrals(xyz, atom_ind):
+    """
+    Computes backbone dihedral angles.
+    
+    Parameters:
+    -----------
+    xyz: ndarray (natoms, 3) 
+        Euclidean coordinates for one snapshot.
+    atom_ind: ndarray (ndih, 4) 
+        4-atom indices for each dihedral angle.
+        
+    Returns:
+    --------
+    dih_ang: ndarray (ndih,) 
+        Dihedral angles in radians.
+    """
+    # Extract coordinate vectors for each of the 4 atoms spanning the dihedrals
+    p0 = xyz[atom_ind[:, 0]]  # (ndih, 3)
+    p1 = xyz[atom_ind[:, 1]]  # (ndih, 3)
+    p2 = xyz[atom_ind[:, 2]]  # (ndih, 3)
+    p3 = xyz[atom_ind[:, 3]]  # (ndih, 3)
+
+    # Bond vectors
+    b1 = p1 - p0  # (ndih, 3)
+    b2 = p2 - p1  # (ndih, 3)
+    b3 = p3 - p2  # (ndih, 3)
+
+    # Normal vectors to the two planes
+    n1 = jnp.cross(b1, b2)  # (ndih, 3)
+    n2 = jnp.cross(b2, b3)  # (ndih, 3)
+
+    # Calculate y and x for arctan2
+    # y = |b2| * (b1 . n2)
+    y = jnp.linalg.norm(b2, axis=-1) * jnp.sum(b1 * n2, axis=-1)
+    # x = n1 . n2
+    x = jnp.sum(n1 * n2, axis=-1)
+
+    return jnp.arctan2(y, x)

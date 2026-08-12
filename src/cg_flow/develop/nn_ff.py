@@ -27,7 +27,7 @@ class FeedForward(nn.Module):
             nn.Linear(hidden_dim, hidden_dim),
             nn.LayerNorm(hidden_dim),
             nn.SiLU(),
-            nn.Linear(hidden_dim, input_dim),
+            nn.Linear(hidden_dim, output_dim),
         )
         self.diff_const = nn.Parameter(torch.tensor([1.0], dtype=torch.float64))
 
@@ -35,7 +35,7 @@ class FeedForward(nn.Module):
         return self.net(x)
 
 
-def train_ff(net, loader_train, loader_val, input, device):
+def train_ff(net, loader_train, loader_val, input, device, save_tag=None):
     loss_name = input.nn_params.loss
     epochs = int(input.nn_params.epochs)
     initial_lr = float(input.nn_params.initial_lr)
@@ -48,19 +48,19 @@ def train_ff(net, loader_train, loader_val, input, device):
         int(input.rff_nfeat),
         float(input.rff_sigma),
     )
-    lambda_weight_diff = 1 # 0.4 works for lemon, 2 for new diff_con of ntl9
+    lambda_weight_diff = 10 # 0.4 works for lemon, 2 for new diff_con of ntl9
 
 
     if input.nn_params.retrain:
-        optimizer = torch.optim.Adam(net.parameters(), lr=initial_lr)
+        # optimizer = torch.optim.Adam(net.parameters(), lr=initial_lr)
 
-        # net_params = [p for p in net.parameters() if p is not net.diff_const]
-        # optimizer = torch.optim.AdamW([
-        #     {'params': net_params, 'lr': initial_lr},  # Standard LR for the network
-        #     {'params': [net.diff_const], 'lr': 1e-2}                # Larger LR for the scalar parameter
-        # ])
+        net_params = [p for p in net.parameters() if p is not net.diff_const]
+        optimizer = torch.optim.AdamW([
+            {'params': net_params, 'lr': initial_lr},  # Standard LR for the network
+            {'params': [net.diff_const], 'lr': 1e-2}                # Larger LR for the scalar parameter
+        ])
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, factor=0.6, patience=5, min_lr=1e-6, cooldown=5
+            optimizer, factor=0.6, patience=10, min_lr=1e-6, cooldown=5
         )
         best_val_loss = float("inf")
         epoch_train_losses, epoch_val_losses = [], []
@@ -154,6 +154,14 @@ def train_ff(net, loader_train, loader_val, input, device):
                 best_epoch = epoch
                 early_stopper_counter = 0
 
+                if save_tag is not None:
+                    torch.save(net.state_dict(), 
+                               os.path.join(data_path,  f"{example}_best_model_{nnetwork}_{loss_name}_{save_tag}.pth"))
+                else:
+                    torch.save(net.state_dict(), 
+                               os.path.join(data_path, f"{example}_best_model_{nnetwork}_{loss_name}.pth"))
+
+
             if best_val_loss - epoch_val_losses[-1] < 1e-4 or epoch_val_losses[-1] < 1e-6:
                 early_stopper_counter += 1
 
@@ -165,49 +173,38 @@ def train_ff(net, loader_train, loader_val, input, device):
                 best_epoch=best_epoch,
             )
 
-            checkpoint_name = (
-                f"{example}_best_model_{nnetwork}_{loss_name}.pth"
-                if example is not None
-                else f"best_model_{nnetwork}_{loss_name}.pth"
-            )
-            torch.save(
-                {"model_state_dict": net.state_dict(), "Omega": Omega},
-                os.path.join(data_path, checkpoint_name),
-            )
+        if save_tag is not None:
+            checkpoint_name = f"{example}_best_model_{nnetwork}_{loss_name}_{save_tag}.pth"
+        else:
+            checkpoint_name = f"{example}_best_model_{nnetwork}_{loss_name}.pth"
 
-        checkpoint_name = (
-            f"{example}_best_model_{nnetwork}_{loss_name}.pth"
-            if example is not None
-            else f"best_model_{nnetwork}_{loss_name}.pth"
-        )
-        checkpoint = torch.load(os.path.join(data_path, checkpoint_name), weights_only=False)
-        net.load_state_dict(checkpoint["model_state_dict"])
-        Omega = checkpoint["Omega"]
+        model_state_dict = torch.load(os.path.join(data_path, checkpoint_name))
+        net.load_state_dict(model_state_dict)
     else:
-        checkpoint_name = (
-            f"{example}_best_model_{nnetwork}_{loss_name}.pth"
-            if example is not None
-            else f"best_model_{nnetwork}_{loss_name}.pth"
-        )
-        checkpoint = torch.load(os.path.join(data_path, checkpoint_name), weights_only=False)
-        net.load_state_dict(checkpoint["model_state_dict"])
-        Omega = checkpoint["Omega"]
-        error_path = (
-            os.path.join(data_path, f"{example}_error_{nnetwork}.npz")
-            if example is not None
-            else os.path.join(data_path, f"error_{nnetwork}.npz")
-        )
-        cg_res = np.load(error_path)
+        if save_tag is not None:
+            checkpoint_name = f"{example}_best_model_{nnetwork}_{loss_name}_{save_tag}.pth"
+        else:
+            checkpoint_name = f"{example}_best_model_{nnetwork}_{loss_name}.pth"
+
+        model_state_dict = torch.load(os.path.join(data_path, checkpoint_name), weights_only=False)
+        net.load_state_dict(model_state_dict)
+
+        if save_tag is not None:
+            cg_res_path = os.path.join(data_path, f"{example}_error_{nnetwork}_{save_tag}.npz")
+        else:
+            cg_res_path = os.path.join(data_path, f"{example}_error_{nnetwork}.npz")
+
+        cg_res = np.load(cg_res_path)
         epoch_train_losses = cg_res["err_tr"]
         epoch_val_losses = cg_res["err_val"]
 
-    return net, epoch_train_losses, epoch_val_losses, Omega
+    return net, epoch_train_losses, epoch_val_losses
 
 
-def ff_init(loader_train, loader_val, input, device):
+def ff_init(loader_train, loader_val, input, device, save_tag=None):
 
     net = FeedForward(input_dim=input.cg_dim, output_dim=input.slow_cg_dim, hidden_dim=input.nn_params.hidden_size).to(device).double()
-    results = train_ff(net, loader_train, loader_val, input, device)
+    results = train_ff(net, loader_train, loader_val, input, device, save_tag=save_tag)
 
     return results
 

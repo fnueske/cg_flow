@@ -321,7 +321,7 @@ def loss_diff_mod(x_mapped, x, net, omega, diff_traj, input):
 
     M0, Ml = rf.M_RFF_Generator(x_mapped[:,:input.slow_cg_dim], omega, a=torch.exp(net.diff_const)) 
     M = torch.matmul(M0.t(), M0)
-    print(torch.exp(net.diff_const))
+    # print(torch.exp(net.diff_const))
     Lr = rf.eigen_decomposition_simplified(M,Ml,tol=1e-8, r_max=2*input.n_clusters, r_min=input.n_clusters)
     loss_a_con = torch.einsum('ij,ij->',Lr,Lr)/Lr.size()[0]
     # eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1), r_min=input.n_clusters) #  
