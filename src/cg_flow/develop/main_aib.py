@@ -15,18 +15,18 @@ import torch
 import os
 import pickle
 import pandas as pd
-from cg_flow.develop.nn_ff import ff_init
-from cg_flow.develop.util.tools import (
+from cg_flow.develop.analyses.nn_architectures.nn_ff import ff_init
+from cg_flow.develop.analyses.modules.tools import (
     GaussianMixtureModel, GaussianMixtureModel_Torch, PyTorchGMM,
     compute_dihedrals, compute_dihedrals_derivatives
 
 )
-from cg_flow.develop.util.scriptutil import load_config_pydantic
-import cg_flow.develop.RFF as rf
-from cg_flow.develop.util.pcca import _pcca_connected_isa
+from cg_flow.develop.analyses.modules.scriptutil import load_config_pydantic
+import cg_flow.develop.analyses.nn_architectures.RFF as rf
+from cg_flow.develop.analyses.modules.pcca import _pcca_connected_isa
 # from cg_flow.develop.thermo.losses import compute_empirical_log_p
 
-from cg_flow.develop.nn_nf import nf_init, NFMap
+from cg_flow.develop.analyses.nn_architectures.nn_nf import nf_init, NFMap
 
 
 

@@ -2,8 +2,8 @@ import torch
 from torch.func import jacrev, vmap
 import os
 
-import cg_flow.develop.RFF_torch as rf
-from cg_flow.develop.util.tools import PyTorchGMM, GaussianMixtureModel_Torch
+import cg_flow.develop.analyses.nn_architectures.RFF_torch as rf
+from cg_flow.develop.analyses.modules.tools import PyTorchGMM, GaussianMixtureModel_Torch
 
 def loss_vamp(x_mapped, x, net, omega, diff_traj, input, mode_flag): # lambda_weight
 

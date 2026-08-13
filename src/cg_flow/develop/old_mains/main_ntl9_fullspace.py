@@ -4,6 +4,7 @@ import scipy as sp
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 from sklearn.model_selection import train_test_split
+from sklearn.decomposition import PCA, KernelPCA
 import mdtraj as md
 from jax import jacfwd, vmap
 import jax.numpy as jnp
@@ -13,14 +14,13 @@ import torch
 import os
 import pickle
 
-from cg_flow.develop.nn_ff import ff_init
-from cg_flow.develop.util.tools import GaussianMixtureModel, GaussianMixtureModel_Torch, PyTorchGMM
-from cg_flow.develop.util.scriptutil import load_config_pydantic
-import cg_flow.develop.RFF as rf
-from cg_flow.develop.util.pcca import _pcca_connected_isa
+from cg_flow.develop.analyses.modules.tools import GaussianMixtureModel, GaussianMixtureModel_Torch, PyTorchGMM
+from cg_flow.develop.analyses.modules.scriptutil import load_config_pydantic
+import cg_flow.develop.analyses.nn_architectures.RFF as rf
+from cg_flow.develop.analyses.modules.pcca import _pcca_connected_isa
 # from cg_flow.develop.thermo.losses import compute_empirical_log_p
 
-from cg_flow.develop.nn_nf import nf_init, NFMap
+from cg_flow.develop.analyses.nn_architectures.nn_nf import nf_init, NFMap
 
 
 def gedmd_analysis(x, diff, input):
@@ -29,10 +29,10 @@ def gedmd_analysis(x, diff, input):
 
     for i in range(its.shape[1]):
         Omega = rf.sample_rff_gaussian(input.cg_dim, input.rff_nfeat, input.rff_sigma)
-        cg_data, _, cg_diff, _ = train_test_split(x.T, diff.transpose((2,0,1)), 
-                                                train_size=0.1) # test_ratio
+        cg_data, _, cg_diff, _ = train_test_split(x.T, diff.T, train_size=0.02) # test_ratio
         cg_data = cg_data.T
         cg_diff = cg_diff.T
+
         print(f'gEDMD analysis with data shape {cg_data.shape} started...')
         M0, Ml = rf.M_RFF_Generator(cg_data, Omega, a=cg_diff) 
         M = M0.T @ M0
@@ -47,6 +47,7 @@ def gedmd_analysis(x, diff, input):
     W_data[:, 0] = np.mean(W_data[:, 0])
 
     chi, _ = _pcca_connected_isa(W_data[:, :input.n_clusters], n_clusters=input.n_clusters)
+
 
     np.savez(input.data_path+f'/{input.example}_gedmd_{input.cg_dim}tic.npz', its=its, chi=chi, data=cg_data)
 
@@ -67,11 +68,12 @@ def edmd_analysis(tica_data, lagtimes, input):
         print(its_edmd[:,i])
     np.save(input.data_path+f'/{input.example}_edmd.npy', its_edmd)
 
-def nn_based(x, diff_mat, input, random_seed, save_tag=None):
+def nn_based(x, diff_mat, input):
 
-    stride = 4
+    stride = 6
     tica_data_concat_sampled = x[:,::stride]
-    diff_mat_sampled = diff_mat[...,::stride]
+    diff_mat_sampled = diff_mat[:,:,::stride]
+
 
     print('data size: ', tica_data_concat_sampled.shape)
 
@@ -82,12 +84,10 @@ def nn_based(x, diff_mat, input, random_seed, save_tag=None):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     X, X_test, _diff_mat, diff_mat_test  = \
-                                train_test_split(tica_data_concat_sampled.T, diff_mat_sampled.T, train_size=0.65,
-                                                 random_state=random_seed)
+                                train_test_split(tica_data_concat_sampled.T, diff_mat_sampled.T, train_size=0.65)
 
     X_tr, X_val, diff_mat_tr, diff_mat_val = \
-                                train_test_split(X, _diff_mat, train_size=0.5,
-                                                 random_state=random_seed)
+                                train_test_split(X, _diff_mat, train_size=0.5)
 
     X_tr = torch.tensor(X_tr,  device=device, dtype = torch.float64)
     X_val = torch.tensor(X_val, device=device, dtype = torch.float64, requires_grad=True)
@@ -98,24 +98,18 @@ def nn_based(x, diff_mat, input, random_seed, save_tag=None):
     diff_mat_val = torch.tensor(diff_mat_val, device=device,
                                             dtype = torch.float64, requires_grad=True)
     diff_mat_test = torch.tensor(diff_mat_test, device=device,
-                                            dtype = torch.float64, requires_grad=True)
+                                            dtype = torch.float64, requires_grad=True)  
+
 
     batch_size = input.nn_params.batch_size 
     train_data = torch.utils.data.TensorDataset(X_tr, diff_mat_tr)
     loader_train = torch.utils.data.DataLoader(train_data, batch_size = batch_size, drop_last=True) 
     val_data = torch.utils.data.TensorDataset(X_val, diff_mat_val)
     loader_val = torch.utils.data.DataLoader(val_data, batch_size = batch_size, drop_last=True)
+    net, err_tr, err_val, Omega = nf_init(loader_train, loader_val, input, device) 
 
-    if input.nn_params.nnetwork == 'ff':
-        net, err_tr, err_val = ff_init(loader_train, loader_val, input, device, save_tag=save_tag)
-        net.eval()
-        X_test_mapped = net(X_test)
-
-    elif input.nn_params.nnetwork == 'nf':
-        net, err_tr, err_val, Omega = nf_init(loader_train, loader_val, input, device) 
-        net.eval()
-        X_test_mapped, _ = net(X_test)
-
+    net.eval()
+    X_test_mapped, _ = net(X_test)
     Omega = rf.sample_rff_gaussian(input.slow_cg_dim, input.rff_nfeat, input.rff_sigma)
 
     jacobians = torch.zeros((*X_test.shape, input.slow_cg_dim),device=X_test.device, dtype=X_test.dtype)
@@ -157,13 +151,12 @@ def nn_based(x, diff_mat, input, random_seed, save_tag=None):
     M0, Ml = rf.M_RFF_Generator(x.T, Omega, a=a_con) # 
     M = M0.T @ M0
     eig_vals_const, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
-    # print(1/eig_vals_const[1:4])
-    # print(torch.exp(net.diff_const))
+    print(1/eig_vals_const[1:4])
+    print(torch.exp(net.diff_const))
 
     M0, Ml = rf.M_RFF_Generator(x.T, Omega, a=a_cg)# 
     M = M0.T @ M0
     eig_vals, W, _, Lr = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.shape[-1]) 
-    print(Lr.shape)
     print(eig_vals[:input.n_clusters])
     print(1/eig_vals[1:input.n_clusters+1])
 
@@ -173,71 +166,13 @@ def nn_based(x, diff_mat, input, random_seed, save_tag=None):
     print(f'Number of clusters: {input.n_clusters}')
     chi, _ = _pcca_connected_isa(W[:, :input.n_clusters], n_clusters=input.n_clusters)
 
-    # np.savez(input.data_path+f'/{input.example}_error_{input.nn_params.nnetwork}.npz', err_tr=err_tr,
-    #             err_val=err_val, test_data=X_test.detach().cpu().numpy(), test_data_mapped=x, 
-    #             chi=chi, W=W, a_cg=a_cg, its=1/eig_vals[1:input.n_clusters+1],
-    #             its_const=1/eig_vals_const[1:input.n_clusters+1], diff_const=a_con)
+    np.savez(input.data_path+f'/{input.example}_error_{input.nn_params.nnetwork}.npz', err_tr=err_tr,
+                err_val=err_val, test_data=X_test.detach().cpu().numpy(), test_data_mapped=x, 
+                chi=chi, W=W, a_cg=a_cg, its=1/eig_vals[1:input.n_clusters+1],
+                its_const=1/eig_vals_const[1:input.n_clusters+1], diff_const=a_con)
     
-    output = [err_tr, err_val, X_test.detach().cpu().numpy(), x, chi, W, a_cg, 1/eig_vals[1:input.n_clusters+1],
-                1/eig_vals_const[1:input.n_clusters+1], a_con]
-    return output
-
-    # x = X_test_mapped.detach().cpu().numpy()
-    # print(x.shape)
-    # r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,1])
-    # print(f"Pearson r: {r:.4f}")
-    # print(f"P-value: {p_value:.4f}")
-
-    # r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,2])
-    # print(f"Pearson r: {r:.4f}")
-    # print(f"P-value: {p_value:.4f}")
-
-    # contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 1], bins=5)
-
-    # # 2. Perform the Chi-squared test of independence
-    # chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
-
-    # print(f"Chi-squared Statistic: {chi2:.4f}")
-    # print(f"P-value: {p_val:.4f}")
-    # print(f"Degrees of Freedom: {dof}")
-
-    # contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 2], bins=10)
-
-    # # 2. Perform the Chi-squared test of independence
-    # chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
-
-    # print(f"Chi-squared Statistic: {chi2:.4f}")
-    # print(f"P-value: {p_val:.4f}")
-    # print(f"Degrees of Freedom: {dof}")
-
-    # x = X_test.detach().cpu().numpy()
-    # print(x.shape)
-    # r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,1])
-    # print(f"Pearson r: {r:.4f}")
-    # print(f"P-value: {p_value:.4f}")
-
-    # r , p_value = sp.stats.pearsonr(x[::10,0], x[::10,2])
-    # print(f"Pearson r: {r:.4f}")
-    # print(f"P-value: {p_value:.4f}")
-
-    # contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 1], bins=10)
-
-    # chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
-
-    # print(f"Chi-squared Statistic: {chi2:.4f}")
-    # print(f"P-value: {p_val:.4f}")
-    # print(f"Degrees of Freedom: {dof}")
-
-    # contingency_table, x_edges, y_edges = np.histogram2d(x[:, 0], x[:, 2], bins=10)
-
-    # # 2. Perform the Chi-squared test of independence
-    # chi2, p_val, dof, expected = sp.stats.chi2_contingency(contingency_table)
-
-    # print(f"Chi-squared Statistic: {chi2:.4f}")
-    # print(f"P-value: {p_val:.4f}")
-    # print(f"Degrees of Freedom: {dof}")
     
-def plotting(tica_data_concat, diff_mat, eigfunc, input):
+def plotting(tica_data_concat, diff_mat, input):
 
     plot_settings = {"axes.labelsize": 20, 'xtick.labelsize':20, 'ytick.labelsize':20,  
             'legend.fontsize':15, 'legend.loc':'upper right', 'savefig.dpi':300,
@@ -245,7 +180,7 @@ def plotting(tica_data_concat, diff_mat, eigfunc, input):
             'mathtext.fontset':'stix'}  
     mpl.rcParams.update(plot_settings)
     
-    cg_res = np.load(input.data_path+f'/{input.example}_error_{input.nn_params.nnetwork}_test0.npz')
+    cg_res = np.load(input.data_path+f'/{input.example}_error_{input.nn_params.nnetwork}.npz')
     data = cg_res['test_data'].T
     data_mapped = cg_res['test_data_mapped'].T
     W = cg_res['W']
@@ -368,26 +303,14 @@ def plotting(tica_data_concat, diff_mat, eigfunc, input):
 
     # eigs_ref = [1.15199387e-01, 6.98478635e-01, 9.56637896e-01] # Just as a reference     
     gedmd_ref = np.load(input.data_path+f'/{input.example}_gedmd_{input.cg_dim}tic.npz')
-
-    # load all test files and collect implied timescales (simpler, assume files valid)
-    pattern = f"{input.example}_error_{input.nn_params.nnetwork}_test"
-    files = sorted([str(p) for p in Path(input.data_path).glob(pattern + "*.npz")])
-    its_list = []
-    its_const_list = []
-    for f in files:
-        r = np.load(f)
-        its_list.append(r['its'])
-        its_const_list.append(r['its_const'])
-
-    its_learned = np.stack(its_list, axis=0)  # (n_tests, n_timescales)
-    its_const_learned = np.stack(its_const_list, axis=0)
+    its_learned = cg_res['its']
+    its_const_learned = cg_res['its_const']
 
     plt.figure()
-    plt.errorbar(np.arange(1, input.n_clusters+1), np.mean(gedmd_ref['its'], axis=1), yerr=np.std(gedmd_ref['its'], axis=1), capsize=5, label='gEDMD')
-    # learned (varying diffusion)
-    plt.errorbar(np.arange(1, its_learned.shape[1]+1), np.mean(its_learned, axis=0), yerr=np.std(its_learned, axis=0), capsize=5, fmt='o-', label='gEDMD - Lear. CG')
-    # learned (constant diffusion)
-    plt.errorbar(np.arange(1, its_const_learned.shape[1]+1), np.mean(its_const_learned, axis=0), yerr=np.std(its_const_learned, axis=0), capsize=5, fmt='o-', label='gEDMD - Lear. CG - Const. diff.')
+    plt.errorbar(np.arange(1,input.n_clusters+1), np.mean(gedmd_ref['its'], axis=1), yerr=np.std(gedmd_ref['its'], axis=1), capsize=5, label='gEDMD')
+    # plt.plot(np.arange(1,input.n_clusters+1), [1/x for x in eigs_ref], 'o-', label='gEDMD')  
+    plt.plot(np.arange(1,len(its_learned)+1), its_learned, 'o-', label='gEDMD - Lear. CG')  
+    plt.plot(np.arange(1,len(its_const_learned)+1), its_const_learned, 'o-', label='gEDMD - Lear. CG - Const. diff.')  
     plt.xticks(np.arange(1,4))
     plt.xlabel('Timescale Index')
     plt.ylabel('Implied Timescale')
@@ -411,21 +334,6 @@ def plotting(tica_data_concat, diff_mat, eigfunc, input):
     # plt.title('C) PCCA States')
     plt.tight_layout()
     plt.savefig(f'figures/{input.example}/{input.example}_pcca_cg_inversed.png')
-    plt.close()
-
-    plt.figure()
-    marker = ['o', '^', '*', 's']
-    pcca_tol = 0.8
-    for ii in range(cg_res['chi'].shape[1]):
-        ind = np.where(cg_res['chi'][:,ii] >= pcca_tol)[0]
-        plt.scatter(*data[-input.slow_cg_dim:, ind], marker=marker[ii])     
-    # plt.xticks([-3/4*np.pi, -np.pi/4, np.pi/4, 3*np.pi/4],
-    #            ['$-3\\pi/4$','$-\\pi/4$','$\\pi/4$','$3\\pi/4$'])
-    plt.xlabel('x')
-    plt.ylabel('y', rotation=0)
-    # plt.title('C) PCCA States')
-    plt.tight_layout()
-    plt.savefig(f'figures/{input.example}/{input.example}_pcca_cg_inversed1.png')
     plt.close()
 
     plt.figure()
@@ -488,22 +396,22 @@ def plotting(tica_data_concat, diff_mat, eigfunc, input):
     plt.savefig(f'figures/{input.example}/{input.example}_components.png')
     plt.close()
 
-    plt.figure(figsize=(10,4))
-    plt.subplot(1,2,1)
-    plt.scatter(*tica_data_concat[:2], c=eigfunc[:,0], s=10)
-    plt.colorbar()
-    plt.ylabel('RC 2')
-    plt.xlabel('RC 1')
-    plt.title('Eigenfunction 1')
-    plt.subplot(1,2,2)
-    plt.scatter(*tica_data_concat[:2], c=eigfunc[:,1], s=10)
-    plt.colorbar()
-    plt.ylabel('RC 2')
-    plt.xlabel('RC 1')
-    plt.title('Eigenfunction 2')
-    plt.tight_layout()
-    plt.savefig(f'figures/{input.example}/{input.example}_eigfunc.png')
-    plt.close()
+    # plt.figure(figsize=(10,4))
+    # plt.subplot(1,2,1)
+    # plt.scatter(*tica_data_concat[:2], c=eigfunc[:,0], s=10)
+    # plt.colorbar()
+    # plt.ylabel('RC 2')
+    # plt.xlabel('RC 1')
+    # plt.title('Eigenfunction 1')
+    # plt.subplot(1,2,2)
+    # plt.scatter(*tica_data_concat[:2], c=eigfunc[:,1], s=10)
+    # plt.colorbar()
+    # plt.ylabel('RC 2')
+    # plt.xlabel('RC 1')
+    # plt.title('Eigenfunction 2')
+    # plt.tight_layout()
+    # plt.savefig(f'figures/{input.example}/{input.example}_eigfunc.png')
+    # plt.close()
 
     plt.figure(figsize=(8,4))
     plt.subplot(1,2,1)
@@ -610,7 +518,7 @@ def tica(x):
 
     return tica_data_concat, transformation_mat, eigfunc
 
-def diffusion_computation(x, x_atomic, trans_mat, CA_combinations):
+def diffusion_computation(x, x_atomic, CA_combinations):
     
     jax_config.update('jax_platform_name', 'cpu')
 
@@ -629,7 +537,7 @@ def diffusion_computation(x, x_atomic, trans_mat, CA_combinations):
 
         return jacobian(x)
     
-    chunk = 10000
+    chunk = 1000
     n_chunks = int(np.ceil(x_atomic.shape[0]/chunk))
 
     diff_traj_recomp = False
@@ -637,16 +545,16 @@ def diffusion_computation(x, x_atomic, trans_mat, CA_combinations):
         for i in range(n_chunks):
             indxs = np.s_[i*chunk : (i+1)*chunk]
             diff_traj = vmap(jac, in_axes=(0,), out_axes=0)(x_atomic[indxs]).transpose((1,2,3,0)) # dimension: [741,39,3,chunk]
-            np.save(f'data/ntl9/ntl9_jac{i}.npy', diff_traj)
+            np.save(f'data/ntl9/ntl9_specialcase_jac{i}.npy', diff_traj)
 
-    diff_mat = np.zeros((input.cg_dim, input.cg_dim, x.shape[-1]))
+    diff_mat = np.zeros((75, 75, x.shape[-1]))
     for i in range(n_chunks):
         indxs = np.s_[i*chunk : (i+1)*chunk]
-        diff_traj = np.load(f'data/ntl9/ntl9_jac{i}.npy')
-        diff_traj_red = np.einsum("ijlr, ik -> kjlr", diff_traj, trans_mat, optimize=True) # dimension: [cg_dim,39,3,chunk]
-        print('Jacobian shape:', diff_traj_red.shape)
+        diff_traj = np.load(f'data/ntl9/ntl9_specialcase_jac{i}.npy')
+        print('Jacobian shape:', diff_traj.shape)
+
         diff_mat[...,indxs] = input.diff_const * np.einsum("gikl, hikl -> ghl",
-                                diff_traj_red, diff_traj_red, optimize=True) # this has unit [nm^2/ps^2] and 
+                                diff_traj, diff_traj, optimize=True) # this has unit [nm^2/ps^2] and 
                                                                                 # dimension: [cg_dim,cg_dim, chunk]
     print('Diffusion matrix shape: ', diff_mat.shape)
 
@@ -661,7 +569,7 @@ if __name__ == "__main__":
     beta = 1 / (8.314462618e-3*355) # 1/kT in mol/kJ
     M = 12 # mass of C atom in amu
 
-    input = load_config_pydantic('setting_ntl9.json')
+    input = load_config_pydantic('setting_ntl9_fullspace.json')
     input.diff_const = 2 / beta / M / gamma
     input.beta = beta
 
@@ -678,8 +586,25 @@ if __name__ == "__main__":
     top = md.load_topology("data/ntl9/NTL9-0-protein_fixed_noH.pdb")
 
     CA_atoms = top.select('name CA')
-    CA_pairs = list(itertools.combinations(CA_atoms, 2))
-    CA_combinations =np.array(list(itertools.combinations(np.arange(len(CA_atoms)), 2)))
+    CA_pairs = list(itertools.combinations(CA_atoms, 2))[::10]
+
+    # CA_pairs = []
+    # for idx1, idx2 in itertools.combinations(CA_atoms, 2):
+    #     # Retrieve the residue index for each atom index
+    #     res_idx1 = top.atom(idx1).residue.index
+    #     res_idx2 = top.atom(idx2).residue.index
+        
+    #     # Keep the pair only if they are not adjacent (difference > 2)
+    #     if abs(res_idx1 - res_idx2) > 3:
+    #         CA_pairs.append((res_idx1, res_idx2))
+
+    CA_combinations =np.array(list(itertools.combinations(np.arange(len(CA_atoms)), 2)))[::10]
+    # print(len(CA_pairs))
+    # print(len(CA_combinations))
+    # exit()
+    # print(CA_pairs[:2])
+    # print(CA_combinations[:2])
+    # exit()
     traj_list = []
     for i in range(4):
         traj = md.load(f"data/ntl9/MD_Traj_{i}.dcd", top=top, stride=delta)
@@ -692,99 +617,68 @@ if __name__ == "__main__":
     print(f'Full cartesian data: {x_atomic.shape}')
     print(f'Feature space: Length of {len(x_ca)}')
 
-    random_seed = np.random.randint(0, 10000)  #42
+    # backbone_atoms = top.select('backbone')
+    # x_atomic = np.concatenate(([t.xyz[:,backbone_atoms] for t in traj_list]), axis=0)
+
     # np.random.seed(42)
     torch.manual_seed(42)
 
+    tica_data = np.concatenate([t for t in x_ca_meanfree], axis=0).T
 
-    tica_recomputation = False
-    gaussian_components = 20
-
-    if tica_recomputation:
-        tica_data, trans_mat, eigfunc = tica(x_ca_meanfree)
-        np.savez(input.data_path+f'/{input.example}_tica.npz', tica_data=tica_data,
-                                 trans_mat=trans_mat, eigfunc=eigfunc)
-        
-        diff_mat = diffusion_computation(tica_data, x_atomic, trans_mat, CA_combinations)
+    diffusion_recomputation = False
+    if diffusion_recomputation:
+        diff_mat = diffusion_computation(tica_data, x_atomic, CA_combinations)
         np.savez(input.data_path+f'/{input.example}_diff.npz', diff_mat)
-
     else:
-        data = np.load(input.data_path+f'/{input.example}_tica.npz')
-        tica_data = data['tica_data']
-        trans_mat = data['trans_mat']
-        eigfunc = data['eigfunc']
         diff_mat = np.load(input.data_path+f'/{input.example}_diff.npz')['arr_0']
+    print(diff_mat.shape)
+    print(tica_data.shape)
+    input.cg_dim = tica_data.shape[0]
+    # exit()
+    # n = tica_data.shape[0]
+    # nt = tica_data.shape[1]
+    # diff_mat = input.diff_const * np.repeat(np.eye(n)[:, :, None], nt, axis=2)
 
-        tica_data = tica_data[:input.cg_dim]
-        diff_mat = diff_mat[:input.cg_dim,:input.cg_dim]
+    # gmm_recomputation = True
+    # gaussian_components = 20
+    # if gmm_recomputation:
 
-    input.cg_dim = 4
-    tica_data = tica_data[:input.cg_dim]
-    diff_mat = diff_mat[:input.cg_dim,:input.cg_dim]
-
-    gmm_recomputation = False
-    if gmm_recomputation:
-
-        tica_data_torch = torch.tensor(tica_data.T,  device=device, dtype = torch.float64)
-        gmm_torch = GaussianMixtureModel_Torch(tica_data_torch, n_components=gaussian_components)
+    #     tica_data_torch = torch.tensor(tica_data.T,  device=device, dtype = torch.float64)
+    #     gmm_torch = GaussianMixtureModel_Torch(tica_data_torch, n_components=gaussian_components)
         
-        torch.save(
-            {
-                'model_state_dict': gmm_torch.state_dict(),
-            },
-            os.path.join(input.data_path, f"{input.example}_gmm_{input.cg_dim}tic.pth"),
-        )
-    else:
-        tica_data_torch = torch.tensor(tica_data.T,  device=device, dtype = torch.float64)
-        gmm_torch = PyTorchGMM(n_components=gaussian_components, dim=tica_data_torch.shape[1]).to(device).double()
-        loaded_weights = torch.load(
-            os.path.join(input.data_path, f"{input.example}_gmm_{input.cg_dim}tic.pth"),
-            weights_only=False,
-        )
-        gmm_torch.load_state_dict(loaded_weights['model_state_dict'])
+    #     torch.save(
+    #         {
+    #             'model_state_dict': gmm_torch.state_dict(),
+    #         },
+    #         os.path.join(input.data_path, f"{input.example}_gmm_{input.cg_dim}tic.pth"),
+    #     )
+    # else:
+    #     tica_data_torch = torch.tensor(tica_data.T,  device=device, dtype = torch.float64)
+    #     gmm_torch = PyTorchGMM(n_components=gaussian_components, dim=tica_data_torch.shape[1]).to(device).double()
+    #     loaded_weights = torch.load(
+    #         os.path.join(input.data_path, f"{input.example}_gmm_{input.cg_dim}tic.pth"),
+    #         weights_only=False,
+    #     )
+    #     gmm_torch.load_state_dict(loaded_weights['model_state_dict'])
 
-    # gmm = GaussianMixtureModel(tica_data.T)
-    # gmm_pot = -1/beta * gmm.score_samples(tica_data.T)
-    # gmm_pot -= gmm_pot.min()
+
+    # gmm_torch_pot = -1/beta * gmm_torch(tica_data_torch)
 
     # plt.figure()
-    # cc = plt.scatter(*tica_data[:2], c=gmm_pot)
+    # cc = plt.scatter(*tica_data[:2], c=gmm_torch_pot.detach().cpu().numpy())
     # plt.colorbar(cc)
     # plt.tight_layout()
-    # plt.savefig(f'figures/{input.example}/{input.example}_fullpotential.png')
+    # plt.savefig(f'figures/{input.example}/{input.example}_fullpotential_torch.png')
     # plt.close()
-
-    gmm_torch_pot = -1/beta * gmm_torch(tica_data_torch)
-
-    plt.figure()
-    cc = plt.scatter(*tica_data[:2], c=gmm_torch_pot.detach().cpu().numpy())
-    plt.colorbar(cc)
-    plt.tight_layout()
-    plt.savefig(f'figures/{input.example}/{input.example}_fullpotential_torch.png')
-    plt.close()
     # exit()
 
     # gedmd_analysis(tica_data, diff_mat, input)
-
+    # exit()
     # EDMD_analysis([cg_data_full[None,:]], 1, 10, 4, input)
 
+    nn_based(tica_data, diff_mat, input)
 
-    ntests = 5
-    if input.nn_params.retrain:
-        test_instances = f"{input.example}_error_{input.nn_params.nnetwork}_test"
-        for old_test_file in Path(input.data_path).glob(test_instances + "*.npz"):
-            old_test_file.unlink(missing_ok=True)
-
-    for i in range(ntests):
-        run_tag = f"test{i}"
-        output = nn_based(tica_data, diff_mat, input, random_seed, save_tag=run_tag)
-
-        np.savez(input.data_path+f'/{input.example}_error_{input.nn_params.nnetwork}_{run_tag}.npz', err_tr=output[0],
-                    err_val=output[1], test_data=output[2], test_data_mapped=output[3], 
-                    chi=output[4], W=output[5], a_cg=output[6], its=output[7],
-                    its_const=output[8], diff_const=output[9])
-        
-    plotting(tica_data, diff_mat, eigfunc, input)
+    plotting(tica_data, diff_mat, input)
 
     # if input.order_swapped:
     #     tica_data = tica_data[::-1]

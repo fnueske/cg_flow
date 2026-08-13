@@ -1,6 +1,6 @@
 from scipy import linalg, optimize
 import numpy as np
-import cg_flow.develop.RFF as rf
+import cg_flow.develop.analyses.modules.RFF as rf
 
 def eff_diff(data):
 

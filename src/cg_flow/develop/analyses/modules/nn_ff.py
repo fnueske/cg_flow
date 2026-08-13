@@ -5,8 +5,8 @@ import torch
 from torch import nn
 from tqdm import tqdm
 
-import cg_flow.develop.RFF as rf
-from cg_flow.develop.thermo.losses import loss_polar, loss_vamp, loss_diff_mod
+import cg_flow.develop.analyses.modules.RFF as rf
+from cg_flow.develop.analyses.modules.losses import loss_polar, loss_vamp, loss_diff_mod
 
 
 class FeedForward(nn.Module):

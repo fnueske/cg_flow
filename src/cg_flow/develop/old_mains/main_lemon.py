@@ -6,25 +6,25 @@ import matplotlib as mpl
 from sklearn.model_selection import train_test_split
 import torch
 import os
-from cg_flow.develop.util.scriptutil import load_config_pydantic
-from cg_flow.develop.Lemon_Slice import LemonSlice
-from cg_flow.develop.Lemon_Slice_nonsym import LemonSlice as LemonSlice_nonsym
+from cg_flow.develop.analyses.modules.scriptutil import load_config_pydantic
+from cg_flow.develop.data.Lemon_Slice import LemonSlice
+from cg_flow.develop.data.Lemon_Slice_nonsym import LemonSlice as LemonSlice_nonsym
 
-from cg_flow.develop.data_preparation import data_loader
-import cg_flow.develop.RFF as rf
-from cg_flow.develop.util.pcca import _pcca_connected_isa
-from cg_flow.develop.nn_ff import ff_init
-from cg_flow.develop.nn_resnet import train as train_resnet
-from cg_flow.develop.nn_ff_mod import train as train_mod
-from cg_flow.develop.nn_cnf import cnf_init
-from cg_flow.develop.nn_nf import nf_init, NFMap
+from cg_flow.develop.data.data_preparation import data_loader
+import cg_flow.develop.analyses.nn_architectures.RFF as rf
+from cg_flow.develop.analyses.modules.pcca import _pcca_connected_isa
+from cg_flow.develop.analyses.nn_architectures.nn_ff import ff_init
+from cg_flow.develop.analyses.nn_architectures.nn_resnet import train as train_resnet
+from cg_flow.develop.analyses.nn_architectures.nn_ff_mod import train as train_mod
+from cg_flow.develop.analyses.nn_architectures.nn_cnf import cnf_init
+from cg_flow.develop.analyses.nn_architectures.nn_nf import nf_init, NFMap
 # from cg_flow.develop.nn_nf_modified import nf_init as nf_init_modified
 # from cg_flow.develop.nn_nf_modified import NFMap
 
 
-from cg_flow.develop.nn_nf_rff import nf_init_rff
+from cg_flow.develop.analyses.nn_architectures.nn_nf_rff import nf_init_rff
 
-from cg_flow.develop.thermo.losses import compute_empirical_log_p
+from cg_flow.develop.analyses.nn_architectures.losses import compute_empirical_log_p
 
 def main():
     pass

@@ -3,8 +3,8 @@ import torch.nn as nn
 from tqdm import tqdm 
 import os
 import numpy as np
-from cg_flow.develop.thermo.losses import loss_vamp, loss_vamp_modified, loss_polar, loss_ind, loss_diff, loss_diff_mod
-import cg_flow.develop.RFF as rf
+from cg_flow.develop.analyses.modules.losses import loss_vamp, loss_vamp_modified, loss_polar, loss_ind, loss_diff, loss_diff_mod
+import cg_flow.develop.analyses.modules.RFF as rf
 
 class RFFLayer(nn.Module):
     def __init__(self, input_dim, mapping_size, sigma=10.0):
