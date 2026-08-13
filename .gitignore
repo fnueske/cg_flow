@@ -1,2 +1,7 @@
 __pycache__
 src/cg_flow/develop/figures
+.venv
+/src/cg_flow/develop/results
+/src/cg_flow/develop/mnist
+/src/cg_flow/develop/develop_backup.zip
+/src/cg_flow/develop/data
