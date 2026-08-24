@@ -7,7 +7,7 @@ https://github.com/deeptime-ml/deeptime/blob/main/deeptime/markov/tools/analysis
 
 import numpy as np
 
-def _pcca_connected_isa(eigenvectors, n_clusters):
+def pcca(eigenvectors, n_clusters):
     """
     PCCA+ spectral clustering method using the inner simplex algorithm.
 

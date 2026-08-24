@@ -4,6 +4,7 @@ import torch.distributions as dist
 import jax.numpy as jnp
 from jax import jacrev, vmap, jit
 from functools import partial
+import numpy as np
 
 class PyTorchGMM(torch.nn.Module):
     def __init__(self, n_components, dim):
@@ -169,3 +170,60 @@ def dihedrals(xyz, atom_ind):
     x = jnp.sum(n1 * n2, axis=-1)
 
     return jnp.arctan2(y, x)
+
+def data_splitting(length, train_ratio=0.6, val_ratio=0, test_ratio=0):
+    """
+    Split sample indices into train, validation, and test subsets.
+
+    Parameters
+    ----------
+    length : int
+        Total number of samples to split.
+    train_ratio : float, optional
+        Fraction of samples assigned to the training split. Default is 0.6.
+    val_ratio : float, optional
+        Fraction of samples assigned to the validation split. Default is 0.
+    test_ratio : float, optional
+        Fraction of samples assigned to the test split. Default is 0.
+
+    Returns
+    -------
+    tuple of ndarray
+        A tuple ``(train_idx, val_idx, test_idx)`` containing shuffled indices
+        for each split. If the sum of ratios is less than 1, the remaining
+        samples are not included in any returned split.
+
+    Raises
+    ------
+    ValueError
+        If any ratio is negative, if the sum of ratios exceeds 1, or if
+        ``train_ratio`` is zero.
+    """
+    ratios = np.array([train_ratio, val_ratio, test_ratio])
+
+    if np.any(ratios < 0):
+        raise ValueError("Ratios must be non-negative.")
+
+    if np.sum(ratios) > 1:
+        raise ValueError("Sum of ratios must not exceed 1.")
+
+    if ratios[0]== 0:
+        raise ValueError("At least the training split ratio must be greater than zero.")
+
+    shuffled_indices = np.random.permutation(length)
+
+    train_end = int(ratios[0] * length)
+    val_end = int((ratios[0] + ratios[1]) * length)
+    test_end = int((ratios[0] + ratios[1] + ratios[2]) * length)
+
+    train_idx = shuffled_indices[:train_end]
+    val_idx = shuffled_indices[train_end:val_end]
+    test_idx = shuffled_indices[val_end:test_end]
+
+    indices = (
+        train_idx,
+        val_idx,
+        test_idx
+    )
+
+    return indices

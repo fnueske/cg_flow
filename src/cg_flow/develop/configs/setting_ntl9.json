@@ -10,11 +10,11 @@
     "order_swapped": true,
     "example": "ntl9",
     "nn_params":{
-        "retrain": false,
+        "retrain": true,
         "loss": "slow_fast",
         "nnetwork": "ff",
         "hidden_size": 128,
-        "epochs": 100,
+        "epochs": 10,
         "initial_lr": 1e-3,
         "n_layers": 10,
         "batch_size": 2000

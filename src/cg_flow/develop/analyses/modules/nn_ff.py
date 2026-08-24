@@ -35,23 +35,23 @@ class FeedForward(nn.Module):
         return self.net(x)
 
 
-def train_ff(net, loader_train, loader_val, input, device, save_tag=None):
-    loss_name = input.nn_params.loss
-    epochs = int(input.nn_params.epochs)
-    initial_lr = float(input.nn_params.initial_lr)
-    data_path = input.data_path
-    nnetwork = input.nn_params.nnetwork
-    example = input.example
+def train_ff(net, loader_train, loader_val, config, device):
+    loss_name = config.nn_params.loss
+    epochs = int(config.nn_params.epochs)
+    initial_lr = float(config.nn_params.initial_lr)
+    data_path = config.data_path
+    nnetwork = config.nn_params.nnetwork
+    example = config.example
 
     Omega = rf.sample_rff_gaussian(
-        int(input.slow_cg_dim),
-        int(input.rff_nfeat),
-        float(input.rff_sigma),
+        int(config.slow_cg_dim),
+        int(config.rff_nfeat),
+        float(config.rff_sigma),
     )
     lambda_weight_diff = 10 # 0.4 works for lemon, 2 for new diff_con of ntl9
 
 
-    if input.nn_params.retrain:
+    if config.nn_params.retrain:
         # optimizer = torch.optim.Adam(net.parameters(), lr=initial_lr)
 
         net_params = [p for p in net.parameters() if p is not net.diff_const]
@@ -85,18 +85,15 @@ def train_ff(net, loader_train, loader_val, input, device, save_tag=None):
             for batch in pbar_batch:
                 optimizer.zero_grad()
                 data = batch[0].to(device).requires_grad_(True)
-                if example == 'lemon':
-                    diff_jac = None
-                else:
-                    diff_jac = batch[1]
+                diff_jac = batch[1]
                 try:
                     output = net(data)
                     if loss_name == "polar":
                         loss = loss_polar(output, data)
                     elif loss_name == "slow_fast":
-                        # loss = loss_vamp(output, data, net, Omega, diff_jac, input=input, mode_flag="train")
-                        loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + \
-                              lambda_weight_diff* loss_diff_mod(output, data, net, Omega, diff_jac, input)
+                        # loss = loss_vamp(output, data, net, Omega, diff_jac, config=config, mode_flag="train")
+                        loss = loss_vamp(output, data, net, Omega, diff_jac, config, mode_flag='train') + \
+                              lambda_weight_diff* loss_diff_mod(output, data, net, Omega, diff_jac, config)
 
                     else:
                         raise ValueError(f"Unknown loss: {loss_name}")
@@ -121,19 +118,15 @@ def train_ff(net, loader_train, loader_val, input, device, save_tag=None):
 
             for batch in pbar_batch_val:
                 data_val = batch[0].to(device)
-
-                if example == 'lemon':
-                    diff_jac_val = None
-                else:
-                    diff_jac_val = batch[1]
+                diff_jac_val = batch[1]
                 try:
                     output_val = net(data_val)
                     if loss_name == "polar":
                         val_loss = loss_polar(output_val, data_val)
                     elif loss_name == "slow_fast":
-                        # val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input=input, mode_flag="val")
-                        loss1 = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val')
-                        loss2 = lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, input)
+                        # val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, config=config, mode_flag="val")
+                        loss1 = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, config, mode_flag='val')
+                        loss2 = lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, config)
                         val_loss = loss1 + loss2
                         
                     else:
@@ -154,12 +147,8 @@ def train_ff(net, loader_train, loader_val, input, device, save_tag=None):
                 best_epoch = epoch
                 early_stopper_counter = 0
 
-                if save_tag is not None:
-                    torch.save(net.state_dict(), 
-                               os.path.join(data_path,  f"{example}_best_model_{nnetwork}_{loss_name}_{save_tag}.pth"))
-                else:
-                    torch.save(net.state_dict(), 
-                               os.path.join(data_path, f"{example}_best_model_{nnetwork}_{loss_name}.pth"))
+                torch.save(net.state_dict(), 
+                    os.path.join(data_path, f"{example}_best_model_{nnetwork}_{loss_name}.pth"))
 
 
             if best_val_loss - epoch_val_losses[-1] < 1e-4 or epoch_val_losses[-1] < 1e-6:
@@ -173,26 +162,18 @@ def train_ff(net, loader_train, loader_val, input, device, save_tag=None):
                 best_epoch=best_epoch,
             )
 
-        if save_tag is not None:
-            checkpoint_name = f"{example}_best_model_{nnetwork}_{loss_name}_{save_tag}.pth"
-        else:
-            checkpoint_name = f"{example}_best_model_{nnetwork}_{loss_name}.pth"
+        checkpoint_name = f"{example}_best_model_{nnetwork}_{loss_name}.pth"
 
         model_state_dict = torch.load(os.path.join(data_path, checkpoint_name))
         net.load_state_dict(model_state_dict)
     else:
-        if save_tag is not None:
-            checkpoint_name = f"{example}_best_model_{nnetwork}_{loss_name}_{save_tag}.pth"
-        else:
-            checkpoint_name = f"{example}_best_model_{nnetwork}_{loss_name}.pth"
+
+        checkpoint_name = f"{example}_best_model_{nnetwork}_{loss_name}.pth"
 
         model_state_dict = torch.load(os.path.join(data_path, checkpoint_name), weights_only=False)
         net.load_state_dict(model_state_dict)
 
-        if save_tag is not None:
-            cg_res_path = os.path.join(data_path, f"{example}_error_{nnetwork}_{save_tag}.npz")
-        else:
-            cg_res_path = os.path.join(data_path, f"{example}_error_{nnetwork}.npz")
+        cg_res_path = os.path.join(data_path, f"{example}_error_{nnetwork}.npz")
 
         cg_res = np.load(cg_res_path)
         epoch_train_losses = cg_res["err_tr"]
@@ -201,10 +182,10 @@ def train_ff(net, loader_train, loader_val, input, device, save_tag=None):
     return net, epoch_train_losses, epoch_val_losses
 
 
-def ff_init(loader_train, loader_val, input, device, save_tag=None):
-
-    net = FeedForward(input_dim=input.cg_dim, output_dim=input.slow_cg_dim, hidden_dim=input.nn_params.hidden_size).to(device).double()
-    results = train_ff(net, loader_train, loader_val, input, device, save_tag=save_tag)
+def ff_init(loader_train, loader_val, config, device):
+    print(config.cg_dim)
+    net = FeedForward(input_dim=config.cg_dim, output_dim=config.slow_cg_dim, hidden_dim=config.nn_params.hidden_size).to(device).double()
+    results = train_ff(net, loader_train, loader_val, config, device)
 
     return results
 

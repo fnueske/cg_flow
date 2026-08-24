@@ -7,8 +7,8 @@ from sklearn.model_selection import train_test_split
 import torch
 import os
 from cg_flow.develop.analyses.modules.scriptutil import load_config_pydantic
-from cg_flow.develop.data.Lemon_Slice import LemonSlice
-from cg_flow.develop.data.Lemon_Slice_nonsym import LemonSlice as LemonSlice_nonsym
+from cg_flow.develop.analyses.modules.Lemon_Slice import LemonSlice
+from cg_flow.develop.analyses.modules.Lemon_Slice_nonsym import LemonSlice as LemonSlice_nonsym
 
 from cg_flow.develop.data.data_preparation import data_loader
 import cg_flow.develop.analyses.nn_architectures.RFF as rf

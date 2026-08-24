@@ -120,8 +120,6 @@ class Coupling(nn.Module):
             nn.Linear(self.half, hidden_dim),
             nn.SiLU(),
             nn.Linear(hidden_dim, hidden_dim),
-            # nn.SiLU(),
-            # nn.Linear(hidden_dim, hidden_dim),
             nn.SiLU(),
             nn.Linear(hidden_dim, self.second_half),
             nn.Tanh(), # to keep the scaling factors bounded and prevent numerical instability
@@ -130,8 +128,6 @@ class Coupling(nn.Module):
             nn.Linear(self.half, hidden_dim),
             nn.SiLU(),
             nn.Linear(hidden_dim, hidden_dim),
-            # nn.SiLU(),
-            # nn.Linear(hidden_dim, hidden_dim),
             nn.SiLU(),
             nn.Linear(hidden_dim, self.second_half), # , bias=False
         )
@@ -229,14 +225,21 @@ class NFMap(nn.Module):
         return z, log_det_total
 
 
-def train_nf(net, loader_train, loader_val, input, device):
+def train_nf(net, loader_train, loader_val, config, device):
+
+    loss_name = config.nn_params.loss
+    epochs = int(config.nn_params.epochs)
+    initial_lr = float(config.nn_params.initial_lr)
+    data_path = config.data_path
+    nnetwork = config.nn_params.nnetwork
+    example = config.example
 
     # If true, the initial weights and biases of the network are set to be the weights and biases learned based on the polar loss
-    if input.pretrained_weights == True and input.nn_params.loss != 'polar' and input.example == 'lemon':
+    if config.pretrained_weights == True and loss_name != 'polar' and example == 'lemon':
         # net.load_state_dict(torch.load(os.path.join(input.data_path,f'best_model_{input.nnetwork}_polar.pth'),
         #                                 weights_only=True)) 
         checkpoint = torch.load(
-            os.path.join(input.data_path, f"{input.example}_best_model_{input.nn_params.nnetwork}_polar.pth"),
+            os.path.join(data_path, f"{example}_best_model_{nnetwork}_polar.pth"),
             weights_only=False,
         )
         net.load_state_dict(checkpoint['model_state_dict'])
@@ -251,9 +254,9 @@ def train_nf(net, loader_train, loader_val, input, device):
     #                 module.bias.add_(torch.randn_like(module.bias) * .1)
 
     # exit()
-    if input.nn_params.retrain:
-        epochs = input.nn_params.epochs
-        optimizer = torch.optim.Adam(net.parameters(), lr=input.nn_params.initial_lr) 
+    if config.nn_params.retrain:
+        epochs = config.nn_params.epochs
+        optimizer = torch.optim.Adam(net.parameters(), lr=initial_lr) 
         # net_params = [p for p in net.parameters() if p is not net.diff_const]
         # optimizer = torch.optim.Adam([
         #     {'params': net_params, 'lr': input.nn_params.initial_lr},  # Standard LR for the network
@@ -262,9 +265,7 @@ def train_nf(net, loader_train, loader_val, input, device):
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, factor=0.8, patience=8, min_lr=1e-5
         )
-        # scheduler = torch.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=1e-3,
-        #     epochs=epochs , steps_per_epoch=len(loader_train) 
-        # )
+
         best_val_loss = float("inf")
         epoch_train_losses, epoch_val_losses = [], []
         pbar_epoch = tqdm(range(epochs), desc="Progress")
@@ -274,7 +275,8 @@ def train_nf(net, loader_train, loader_val, input, device):
         best_epoch = 0
 
         for epoch in pbar_epoch:
-            Omega = rf.sample_rff_gaussian(input.slow_cg_dim, input.rff_nfeat, input.rff_sigma)
+            Omega = rf.sample_rff_gaussian(config.slow_cg_dim, config.rff_nfeat, config.rff_sigma)
+            # Omega = rf.sample_rff_gauss_periodic(config.slow_cg_dim, config.rff_nfeat, np.pi, config.rff_sigma, 30)
 
             # lambda_weight = max(2*(epoch / epochs)**2, 0.4) # 0.5 - 0.5*(epoch / epochs)
             lambda_weight_diff = 1 # 0.4 works for lemon, 2 for new diff_con of ntl9
@@ -296,26 +298,23 @@ def train_nf(net, loader_train, loader_val, input, device):
                 optimizer.zero_grad()
 
                 data = batch[0].requires_grad_(True)
-                if input.example == 'lemon':
-                    diff_jac = None
-                else:
-                    diff_jac = batch[1]
+                diff_jac = batch[1]
                 try:
                     output, log_det = net(data)
                     # "polar" loss aims at finding the map from the cartesian to polar coordinates directly
                     # "slow_fast" loss is the main loss defined in the manuscript
                     # due to the instability of the loss originating from the eigenvalue probelm, we 
                     # return "nan" if the main loss fails 
-                    if input.nn_params.loss == "polar":
+                    if loss_name == "polar":
                         loss = loss_polar(output, data)
-                    elif input.nn_params.loss == "slow_fast":
+                    elif loss_name == "slow_fast":
                         # loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + lambda_weight_ind*loss_ind(output, data, net, input) +\
                         #     lambda_weight_diff* loss_diff(output, data, net, diff_jac, input, mode_flag='train') # lambda_weight, - 0.1 * torch.mean(log_det) #+ 1*loss_ind(output, data, F_theta, net) #+ loss_diff(output, data, net) 
                         # loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + lambda_weight_diff* loss_diff_mod(output, data, net, Omega, diff_jac, input)
                         # loss = lambda_weight_diff* loss_diff_mod(output, data, net, Omega, diff_jac, input)
-                        loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train')
+                        loss = loss_vamp(output, data, net, Omega, diff_jac, config, mode_flag='train')
                     else:
-                        raise ValueError(f"Unknown loss: {input.loss}")
+                        raise ValueError(f"Unknown loss: {loss_name}")
                 except torch._C._LinAlgError:
                     loss = torch.tensor(float("nan"), requires_grad=True).to(device)
 
@@ -330,31 +329,22 @@ def train_nf(net, loader_train, loader_val, input, device):
                 pbar_batch.set_postfix(loss=f"{loss.item():.4e}")
             epoch_train_losses.append(np.mean(loss_list) if loss_list else float("nan"))
 
-            # for i, module in enumerate(net.modules()):
-            #     # Check if this module is one of your Coupling Layers
-            #     if hasattr(module, 'scale_s'):
-            #         print(f"Coupling Layer {i} scale_s: {module.scale_s.data}") 
-
             # validation
             net.eval()
             pbar_batch_val = tqdm(loader_val, desc=f"Validation-Epoch {epoch+1}", leave=False)
             for batch in pbar_batch_val:
                 data_val = batch[0]
-
-                if input.example == 'lemon':
-                    diff_jac_val = None
-                else:
-                    diff_jac_val = batch[1]
+                diff_jac_val = batch[1]
 
                 try:
-                    output_val, log_det = net(data_val)
-                    if input.nn_params.loss == "polar":
-                        val_loss = loss_polar(output_val, data_val) #+ 1*loss_ind(output_val, batch[0], F_theta, net)
-                    elif input.nn_params.loss == "slow_fast":
+                    output_val, _ = net(data_val)
+                    if loss_name == "polar":
+                        val_loss = loss_polar(output_val, data_val)
+                    elif loss_name == "slow_fast":
                         # val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val') + lambda_weight_ind*loss_ind(output_val, data_val, net, input) + \
                         #             lambda_weight_diff* loss_diff(output_val, data_val, net, diff_jac_val, input, mode_flag='val') # # lambda_weight,- 0.1 * torch.mean(log_det) #+ 1*loss_ind(output_val, data_val, F_theta, net) #+ loss_diff(output_val, batch[0], net)
                         # val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val') + lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, input)
-                        loss1 = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val')
+                        loss1 = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, config, mode_flag='val')
                         # loss2 = lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, input)
 
                         # val_loss = loss1 + loss2
@@ -369,14 +359,13 @@ def train_nf(net, loader_train, loader_val, input, device):
                         # exit()
 
                     else:
-                        raise ValueError(f"Unknown loss: {input.nn_params.loss}")
+                        raise ValueError(f"Unknown loss: {loss_name}")
                 except torch._C._LinAlgError:
                     val_loss = torch.tensor(float("nan"), requires_grad=True).to(device)
                 loss_val_list.append(val_loss.detach())
 
             if any(torch.isnan(loss).item() for loss in loss_val_list):
                 nan_counter += 1
-            # print(torch.mean(log_det))
 
             scheduler.step(torch.stack(loss_val_list).mean())
 
@@ -387,75 +376,41 @@ def train_nf(net, loader_train, loader_val, input, device):
                 and not np.isnan(epoch_val_losses[-1])
                 and epoch_val_losses[-1] > 1e-6
             ):
-                best_val_loss = epoch_val_losses[-1]
-                torch.save(
-                    {
-                        'model_state_dict': net.state_dict(),
-                        'Omega': Omega,
-                    },
-                    os.path.join(input.data_path, f"{input.example}_best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth"),
-                )
-                # print(f"\nBest epoch:{epoch}")
+                torch.save(net.state_dict(), 
+                    os.path.join(data_path, f"{example}_best_model_{nnetwork}_{loss_name}.pth"))
+
                 best_epoch = epoch
                 early_stopper_counter = 0
 
-                # # Store top 3 epochs
-                # best_epochs.append((epoch, best_val_loss))
-                # best_epochs.sort(key=lambda x: x[1])
-                
-                # # Remove old best model if we have more than 3
-                # if len(best_epochs) > 3:
-                #     old_epoch, _ = best_epochs.pop()
-                #     old_path = os.path.join(input.data_path, f"best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}_epoch{old_epoch}.pth")
-                #     if os.path.exists(old_path):
-                #         os.remove(old_path)
-                
-                # # Save new best model
-                # new_path = os.path.join(input.data_path, f"best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}_epoch{epoch}.pth")
-                # torch.save(net.state_dict(), new_path)
-                # print(f"\nBest epoch:{epoch}")
-                # early_stopper_counter = 0
-
             if best_val_loss - epoch_val_losses[-1] < 1e-4 or epoch_val_losses[-1] < 1e-6:
-                # current_lr = optimizer.param_groups[0]['lr']
-                # print(f"Current Learning Rate: {current_lr}") 
                 early_stopper_counter += 1
 
-            # vamp2_score = loss_vamp(output_val, data_val, Omega, input, mode_flag='val')
             pbar_epoch.set_postfix(
-                train=f"{epoch_train_losses[-1]:.2e}", val=f"{epoch_val_losses[-1]:.2e}", lr=optimizer.param_groups[0]['lr'],
-                best_epoch=best_epoch
-            ) # vamp2_score=f"{vamp2_score:.2e}"
-            torch.save(
-                {
-                    'model_state_dict': net.state_dict(),
-                    'Omega': Omega,
-                },
-                os.path.join(input.data_path, f"checkpoints/{input.example}/model_{input.nn_params.nnetwork}_{input.nn_params.loss}_epoch{epoch}.pth"),
+                train=f"{epoch_train_losses[-1]:.2e}",
+                val=f"{epoch_val_losses[-1]:.2e}",
+                lr=optimizer.param_groups[0]["lr"],
+                best_epoch=best_epoch,
             )
-            
-        checkpoint = torch.load(
-            os.path.join(input.data_path, f"{input.example}_best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth"),
-            weights_only=False,
-        )
-        net.load_state_dict(checkpoint['model_state_dict'])
-        Omega = checkpoint['Omega']
+            torch.save(
+                net.state_dict(),
+                os.path.join(data_path, f"checkpoints/{example}/model_{nnetwork}_{loss_name}_epoch{epoch}.pth"),
+            )
+
+        model_state_dict = torch.load(os.path.join(data_path, f"{example}_best_model_{nnetwork}_{loss_name}.pth"))
+        net.load_state_dict(model_state_dict)
     else:
-        checkpoint = torch.load(
-            os.path.join(input.data_path, f"{input.example}_best_model_{input.nn_params.nnetwork}_{input.nn_params.loss}.pth"),
-            weights_only=False,
-        )
-        net.load_state_dict(checkpoint['model_state_dict'])
-        Omega = checkpoint['Omega']
-        cg_res = np.load(input.data_path + f"/{input.example}_error_{input.nn_params.nnetwork}.npz")
+        model_state_dict = torch.load(os.path.join(data_path, f"{example}_best_model_{nnetwork}_{loss_name}.pth"), weights_only=False)
+        net.load_state_dict(model_state_dict)
+
+        cg_res = np.load(data_path + f"/{example}_error_{nnetwork}.npz")
         epoch_train_losses = cg_res["err_tr"]
         epoch_val_losses = cg_res["err_val"]
 
-    return net, epoch_train_losses, epoch_val_losses, Omega
+    return net, epoch_train_losses, epoch_val_losses
 
 
-def nf_init(loader_train, loader_val, input, device):
-    net = NFMap(d=input.cg_dim, n_clusters=input.n_clusters, n_layers=input.nn_params.n_layers, 
-                hidden_dim=input.nn_params.hidden_size).to(device).double()
-    results = train_nf(net, loader_train, loader_val, input, device)
+def nf_init(loader_train, loader_val, config, device):
+    net = NFMap(d=config.cg_dim, n_clusters=config.n_clusters, n_layers=config.nn_params.n_layers, 
+                hidden_dim=config.nn_params.hidden_size).to(device).double()
+    results = train_nf(net, loader_train, loader_val, config, device)
     return results
