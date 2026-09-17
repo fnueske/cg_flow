@@ -2,7 +2,7 @@
     "data_path": "results",
     "dt":10,
     "return_dlogp": false,
-    "cg_dim":16,
+    "cg_dim":32,
     "slow_cg_dim":2,
     "n_clusters":4,
     "rff_sigma": 4,
@@ -10,11 +10,11 @@
     "order_swapped": true,
     "example": "aib",
     "nn_params":{
-        "retrain": false,
+        "retrain": true,
         "loss": "slow_fast",
         "nnetwork": "nf",
         "hidden_size": 64,
-        "epochs": 100,
+        "epochs": 60,
         "initial_lr": 1e-3,
         "n_layers": 10,
         "batch_size": 2000

@@ -9,7 +9,7 @@ def edmd_analysis(data, lag, train_ratio, config):
 
     for i in range(its_edmd.shape[1]): 
  
-        Omega = rf.sample_rff_gaussian(data[0].shape[0], config.rff_nfeat, config.rff_sigma)
+        Omega = rf.sample_rff_gaussian(data[0].shape[0], config.rff_nfeat, data[0].shape[0]/2)
         
         d, _, _ = rf.spectral_analysis_edmd(data, Omega, lag=lag, nev=config.n_clusters, 
                                             train_ratio=train_ratio, tol=1e-6)

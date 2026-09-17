@@ -1,7 +1,9 @@
 import numpy as np
+from scipy.linalg import eig, eigh, svd
 from scipy.special import iv
-from scipy.linalg import svd, eig, eigh
-from sklearn.model_selection import train_test_split
+
+from cg_flow.develop.analyses.modules.tools import data_splitting
+
 
 def M_RFF_Generator(X, Omega, a=1.0):
     """
@@ -136,9 +138,15 @@ def spectral_analysis_edmd(Xfull, Omega, lag, nev, train_ratio, tol=1e-6):
     """
     X, Y = split_by_lag(Xfull,lag)
 
-    X_sampled, _, Y_sampled, _ = train_test_split(X.T, Y.T, train_size=train_ratio)
-    X_sampled = X_sampled.T
-    Y_sampled = Y_sampled.T
+    indices = data_splitting([X.shape[1], Y.shape[1]], train_ratio)
+
+    X_sampled = X[:, indices[0][0]]
+    Y_sampled = Y[:, indices[1][0]]
+    
+    # X_sampled, _, Y_sampled, _ = train_test_split(X.T, Y.T, train_size=train_ratio)
+    # X_sampled = X_sampled.T
+    # Y_sampled = Y_sampled.T
+
 
     if X_sampled.shape[1] > 1e+4:
         batch_size = 4000
@@ -251,7 +259,7 @@ def split_by_lag(Xfull, lag):
 
     return X, Y
 
-def filter_ev(d, W, eps1=-np.inf, eps2=np.inf, eps_im=np.inf):
+def filter_ev(d, W, eps1=-np.inf, eps2=1.01, eps_im=np.inf):
     """
     Sort and filter eigenvalues for the Koopman operator. Sorts eigenvalues
     in ascending order by magnitude of the real part. Also, remove all
@@ -362,6 +370,22 @@ def whitening_transform_eig(G,tol=1e-8, rmin=0):
     return L
 
 def tica_matrix(x, lag):
+    """Compute the time-lagged independent component analysis matrix.
+
+    Parameters
+    ----------
+    x : sequence of numpy.ndarray
+        Trajectory arrays of shape ``(n_frames, n_features)``.
+    lag : int
+        Time lag used to construct the covariance matrices.
+
+    Returns
+    -------
+    K : numpy.ndarray
+        Whitened, symmetrized time-lagged covariance matrix.
+    W : numpy.ndarray
+        Whitening transformation for the input features.
+    """
 
     d = x[0].shape[1]
     
@@ -381,3 +405,47 @@ def tica_matrix(x, lag):
     K = W.T @ A @ W
 
     return K, W
+
+
+def tica_components(x, lag, ncomponents):
+    """Compute leading TICA components for the supplied trajectories.
+
+    Parameters
+    ----------
+    x : sequence of numpy.ndarray
+        Trajectory arrays of shape ``(n_frames, n_features)``.
+    lag : int
+        Time lag used to construct the TICA matrix.
+    ncomponents : int
+        Number of components to return.
+
+    Returns
+    -------
+        Component data, the feature transformation matrix, and
+        the component values evaluated on all concatenated frames.
+    """
+
+    K, W = tica_matrix(x, lag)
+
+    s, U = eigh(K)
+    # Sort in decreasing order
+    eigs = s[::-1]
+    eigvec = U[:, ::-1]
+
+    canonical_signs = True
+    if canonical_signs:
+        # enforce canonical eigenvector signs
+        for j in range(eigvec.shape[1]):
+            jj = np.argmax(np.abs(eigvec[:, j]))
+            eigvec[:, j] *= np.sign(eigvec[jj, j])
+
+
+    transformation_mat = W @ eigvec[:,:ncomponents]*eigs[:ncomponents]
+
+    tica_data = [x_i @ transformation_mat for x_i in x]
+
+    x_concat = np.concatenate([t for t in x], axis=0)
+
+    eigfunc = x_concat @ transformation_mat
+
+    return tica_data, transformation_mat, eigfunc

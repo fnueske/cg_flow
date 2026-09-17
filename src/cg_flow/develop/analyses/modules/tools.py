@@ -1,10 +1,10 @@
-from sklearn.mixture import GaussianMixture
+import jax.numpy as jnp
+import numpy as np
 import torch
 import torch.distributions as dist
-import jax.numpy as jnp
-from jax import jacrev, vmap, jit
-from functools import partial
-import numpy as np
+from jax import jacfwd, jacrev, jit, vmap
+from sklearn.mixture import GaussianMixture
+
 
 class PyTorchGMM(torch.nn.Module):
     def __init__(self, n_components, dim):
@@ -177,8 +177,9 @@ def data_splitting(length, train_ratio=0.6, val_ratio=0, test_ratio=0):
 
     Parameters
     ----------
-    length : int
-        Total number of samples to split.
+    length : int or array-like
+        Total number of samples to split. Can be a scalar or array of lengths
+        for multiple matrices.
     train_ratio : float, optional
         Fraction of samples assigned to the training split. Default is 0.6.
     val_ratio : float, optional
@@ -188,10 +189,13 @@ def data_splitting(length, train_ratio=0.6, val_ratio=0, test_ratio=0):
 
     Returns
     -------
-    tuple of ndarray
-        A tuple ``(train_idx, val_idx, test_idx)`` containing shuffled indices
-        for each split. If the sum of ratios is less than 1, the remaining
-        samples are not included in any returned split.
+    tuple of ndarray or tuple of tuple of ndarray
+        If length is scalar: A tuple ``(train_idx, val_idx, test_idx)`` containing 
+        shuffled indices for each split.
+        If length is array-like: A tuple of tuples, where each inner tuple contains 
+        ``(train_idx, val_idx, test_idx)`` for the corresponding length.
+        If the sum of ratios is less than 1, the remaining samples are not 
+        included in any returned split.
 
     Raises
     ------
@@ -207,23 +211,73 @@ def data_splitting(length, train_ratio=0.6, val_ratio=0, test_ratio=0):
     if np.sum(ratios) > 1:
         raise ValueError("Sum of ratios must not exceed 1.")
 
-    if ratios[0]== 0:
+    if ratios[0] == 0:
         raise ValueError("At least the training split ratio must be greater than zero.")
 
-    shuffled_indices = np.random.permutation(length)
+    # Handle both scalar and array inputs
+    lengths = np.atleast_1d(length)
+    is_scalar = np.isscalar(length)
 
-    train_end = int(ratios[0] * length)
-    val_end = int((ratios[0] + ratios[1]) * length)
-    test_end = int((ratios[0] + ratios[1] + ratios[2]) * length)
+    all_indices = []
+    seed = np.random.randint(0, 1000)
+    for l in lengths:
+        rng = np.random.default_rng(seed)  
+        shuffled_indices = rng.permutation(l)
 
-    train_idx = shuffled_indices[:train_end]
-    val_idx = shuffled_indices[train_end:val_end]
-    test_idx = shuffled_indices[val_end:test_end]
+        train_end = int(ratios[0] * l)
+        val_end = int((ratios[0] + ratios[1]) * l)
+        test_end = int((ratios[0] + ratios[1] + ratios[2]) * l)
 
-    indices = (
-        train_idx,
-        val_idx,
-        test_idx
-    )
+        train_idx = shuffled_indices[:train_end]
+        val_idx = shuffled_indices[train_end:val_end]
+        test_idx = shuffled_indices[val_end:test_end]
 
-    return indices
+        all_indices.append((train_idx, val_idx, test_idx))
+
+    # Return scalar result if input was scalar
+    if is_scalar:
+        return all_indices[0]
+    else:
+        return tuple(all_indices)
+
+def _distances(t, CA_combinations):
+    """Calculate pairwise distances between selected atoms.
+
+    Parameters
+    ----------
+    t : array-like
+        Atom coordinates, with shape ``(n_atoms, n_dimensions)``.
+    CA_combinations : array-like
+        Atom-index pairs, with shape ``(n_pairs, 2)``.
+
+    Returns
+    -------
+    jax.Array
+        Euclidean distance for each atom-index pair.
+    """
+
+    atom1_coords = t[CA_combinations[:, 0], :]  
+    atom2_coords = t[CA_combinations[:, 1], :]  
+    
+    distance = jnp.linalg.norm(atom2_coords - atom1_coords, axis=1)
+
+    return distance
+
+def jacobian(x, CA_combinations):
+    """Compute the Jacobian of :func:`distances` with respect to coordinates.
+
+    Parameters
+    ----------
+    x : tuple
+        Arguments passed to :func:`distances`; the first element is the
+        coordinate array and the second contains atom-index pairs.
+
+    Returns
+    -------
+    jax.Array
+        Jacobian of the pairwise distances with respect to the coordinates.
+    """
+    
+    jacobian = jacfwd(_distances,argnums=(0))
+
+    return jacobian(x, CA_combinations)

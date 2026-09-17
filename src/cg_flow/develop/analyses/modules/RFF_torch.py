@@ -1,7 +1,9 @@
 import numpy as np
-from scipy.special import iv
-from scipy.linalg import svd, eig, eigh
 import torch
+from scipy.linalg import eig, svd
+from scipy.special import iv
+
+
 def M_RFF_Generator(X, Omega, a=1.0):
     """
         Compute feature matrices for RFF approximation of the Koopman generator
