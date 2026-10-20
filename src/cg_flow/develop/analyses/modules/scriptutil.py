@@ -36,7 +36,9 @@ def load_config(path:str):
         rff_nfeat: int
         order_swapped: bool = False
         example: str
+        diff_mult: float = 2.0
         diff_const: float = 2.0
+        lambda_weight: float
         beta: float = 1.0
 
         # The following 3 parameters are solely for lemon slice example

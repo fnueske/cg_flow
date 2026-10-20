@@ -7,7 +7,6 @@ from tqdm import tqdm
 
 import cg_flow.develop.analyses.modules.RFF as rf
 from cg_flow.develop.analyses.modules.losses import (
-    loss_diff,
     loss_diff_mod,
     loss_ind,
     loss_polar,
@@ -212,9 +211,9 @@ class NFMap(nn.Module):
             blocks.append(Permute())
         self.flow = nn.Sequential(*blocks)
         # self.potential = PotentialField(self.dim)
-        self.diff_const = nn.Parameter(
-            torch.tensor([0.1], dtype=torch.float64)
-        )  # 1 for lemon,
+        # self.diff_const = nn.Parameter(
+        #     torch.tensor([1.0], dtype=torch.float64)
+        # )  # 1 for lemon,
 
     def forward(self, x):
         log_det_total = torch.zeros(x.shape[0], device=x.device).double()
@@ -248,26 +247,33 @@ def train_nf(net, loader_train, loader_val, config, device):
     data_path = config.data_path
     nnetwork = config.nn_params.nnetwork
     example = config.example
+    lambda_weight_diff = config.lambda_weight
 
     if config.nn_params.retrain:
+
+        # for module in net.modules():
+        #     if isinstance(module, torch.nn.Linear):
+        #         with torch.no_grad():
+        #             module.weight.add_(torch.randn_like(module.weight) * .01)
+
         epochs = config.nn_params.epochs
-        # optimizer = torch.optim.Adam(net.parameters(), lr=initial_lr)
-        net_params = [p for p in net.parameters() if p is not net.diff_const]
-        optimizer = torch.optim.Adam(
-            [
-                {"params": net_params, "lr": initial_lr},  # Standard LR for the network
-                {
-                    "params": [net.diff_const],
-                    "lr": 5e-3,
-                },  # Larger LR for the scalar parameter
-            ]
-        )
+        optimizer = torch.optim.Adam(net.parameters(), lr=initial_lr)
+        # net_params = [p for p in net.parameters() if p is not net.diff_const]
+        # optimizer = torch.optim.Adam(
+        #     [
+        #         {"params": net_params, "lr": initial_lr},  # Standard LR for the network
+        #         {
+        #             "params": [net.diff_const],
+        #             "lr": 5e-2,
+        #         },  # Larger LR for the scalar parameter
+        #     ]
+        # )
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, factor=0.8, patience=10, min_lr=1e-5, cooldown=5
         )
 
         best_val_loss = float("inf")
-        epoch_train_losses, epoch_val_losses, epoch_diff_const = [], [], []
+        epoch_train_losses, epoch_val_losses = [], [] # epoch_diff_const, []
         pbar_epoch = tqdm(range(epochs), desc="Progress")
         nan_counter = 0
         early_stopper_counter = 0
@@ -276,10 +282,8 @@ def train_nf(net, loader_train, loader_val, config, device):
 
         for epoch in pbar_epoch:
             Omega = rf.sample_rff_gaussian(
-                config.slow_cg_dim, config.rff_nfeat, config.slow_cg_dim / 2
+                config.slow_cg_dim, config.rff_nfeat, config.slow_cg_dim / 2 
             )
-
-            lambda_weight_diff = 1  # 0.5 for ntl9
 
             if nan_counter >= 5:
                 print("The network cannot escape the 'nan'!")
@@ -315,7 +319,7 @@ def train_nf(net, loader_train, loader_val, config, device):
                         # loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + lambda_weight_ind*loss_ind(output, data, net, input) +\
                         #     lambda_weight_diff* loss_diff(output, data, net, diff_jac, input, mode_flag='train') # lambda_weight, - 0.1 * torch.mean(log_det) #+ 1*loss_ind(output, data, F_theta, net) #+ loss_diff(output, data, net)
                     elif loss_name == "vamp_condiff":
-                        lossvamp = loss_vamp(
+                        vamploss = loss_vamp(
                             output,
                             data,
                             net,
@@ -324,9 +328,10 @@ def train_nf(net, loader_train, loader_val, config, device):
                             config,
                             mode_flag="train",
                         )
-                        loss = lossvamp + lambda_weight_diff * torch.norm(
-                            lossvamp - loss_diff_mod(output, net, Omega, config)
-                        )
+                        # loss = vamploss + lambda_weight_diff * torch.norm(
+                        #     vamploss - loss_diff_mod(output, net, Omega, config)
+                        # )
+                        loss = vamploss
 
                     else:
                         raise ValueError(f"Unknown loss: {loss_name}")
@@ -337,14 +342,15 @@ def train_nf(net, loader_train, loader_val, config, device):
                 if torch.isnan(loss):
                     optimizer.zero_grad()
                     continue
+
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(net.parameters(), max_norm=1.0)
                 optimizer.step()
-                # scheduler.step()
+
                 loss_list.append(loss.item())
                 pbar_batch.set_postfix(loss=f"{loss.item():.4e}")
             epoch_train_losses.append(np.mean(loss_list) if loss_list else float("nan"))
-            epoch_diff_const.append(net.diff_const.item())
+            # epoch_diff_const.append(net.diff_const.item()**2)
             # validation
             net.eval()
             pbar_batch_val = tqdm(
@@ -378,12 +384,10 @@ def train_nf(net, loader_train, loader_val, config, device):
                             config,
                             mode_flag="val",
                         )
-                        val_loss = vamploss + lambda_weight_diff * torch.norm(
-                            vamploss - loss_diff_mod(output_val, net, Omega, config)
-                        )
-
-                        if epoch % 10 == 0:
-                            print(torch.exp(net.diff_const))
+                        # val_loss = vamploss + lambda_weight_diff * torch.norm(
+                        #     vamploss - loss_diff_mod(output_val, net, Omega, config)
+                        # )
+                        val_loss = vamploss
                     else:
                         raise ValueError(f"Unknown loss: {loss_name}")
 
@@ -452,9 +456,9 @@ def train_nf(net, loader_train, loader_val, config, device):
         cg_res = np.load(data_path + f"/{example}_error_{nnetwork}_{loss_name}.npz")
         epoch_train_losses = cg_res["err_tr"]
         epoch_val_losses = cg_res["err_val"]
-        epoch_diff_const = cg_res["diff_const"]
+        # epoch_diff_const = cg_res["diff_const"]
 
-    return net, epoch_train_losses, epoch_val_losses, epoch_diff_const
+    return net, epoch_train_losses, epoch_val_losses#, epoch_diff_const
 
 
 def nf_init(loader_train, loader_val, config, device):

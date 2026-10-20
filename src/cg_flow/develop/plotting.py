@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
+from cg_flow.develop.analyses.modules.Lemon_Slice_nonsym import LemonSlice
 from cg_flow.develop.analyses.modules.nn_ff import FeedForward
 from cg_flow.develop.analyses.modules.nn_nf import NFMap
 from cg_flow.develop.analyses.modules.nn_resnet import ResNetMap
@@ -27,22 +28,53 @@ def plotting(config):
         "font.family": "Latin Modern Math",
         "mathtext.fontset": "stix",
     }
+    # The following setup is for poster:
+    # plot_settings = {
+    #     "axes.labelsize": 25,
+    #     "xtick.labelsize": 25,
+    #     "ytick.labelsize": 25,
+    #     "legend.fontsize": 15,
+    #     "legend.loc": "upper right",
+    #     "savefig.dpi": 300,
+    #     "axes.titlesize": 30,
+    #     "axes.titlepad": 10,
+    #     "font.family": "Latin Modern Math",
+    #     "mathtext.fontset": "stix",
+    # }
     mpl.rcParams.update(plot_settings)
-    
+
     example = config.example
     network = config.nn_params.nnetwork
     loss_name = config.nn_params.loss
     data_path = config.data_path
 
     if example == "lemon":
-
         preprocessor = get_preprocessor(example)
         fulldata = preprocessor.data_loader(config)
 
-        cg_res = np.load(
-            data_path
-            + f"/{example}_error_{network}_{loss_name}.npz"
-        )
+
+
+        xedges = np.linspace(-2,2,50)
+        yedges = np.linspace(-2,2,50)
+        X = np.vstack(np.meshgrid(xedges, yedges)).reshape(2, -1)
+
+        lemonslice = LemonSlice(k=4, beta=config.beta)
+        V = lemonslice.potential(X)
+        V -= V.min()
+
+        plt.figure()
+        se = plt.tricontourf(X[0],X[1],V, levels=np.arange(0,11,1))
+        plt.colorbar(se)
+        plt.xlabel('$x$')
+        plt.ylabel('$y$', rotation=0)
+        plt.xlim([-2,2])
+        plt.ylim([-2,2])
+        # ax.set_aspect('equal')
+        plt.tight_layout() # pad=0.1
+        plt.savefig("figures/lemon/lemon_potential.png")
+        plt.close()
+
+        cg_res = np.load(data_path + f"/{example}_error_{network}_{loss_name}.npz")
 
         data = cg_res["test_data"].T
         data_mapped = cg_res["test_data_mapped"].T
@@ -53,11 +85,11 @@ def plotting(config):
 
         gedmd_ref = np.load(data_path + f"/{example}_gedmd_ref.npz")
         gedmd_learned = np.load(
-            data_path + f"/{example}_gedmd_learned.npz"
+            data_path + f"/{example}_gedmd_{network}_{loss_name}_learned.npz"
         )
         if loss_name == "vamp_condiff":
             gedmd_learned_const = np.load(
-                data_path + f"/{example}_gedmd_learned_const.npz"
+                data_path + f"/{example}_gedmd_{network}_learned_const.npz"
             )
             its_const_learned = gedmd_learned_const["its"]
             chi_const_learned = gedmd_learned_const["chi"]
@@ -74,7 +106,7 @@ def plotting(config):
         indices_learned = gedmd_learned["indices"]
         its_learned = gedmd_learned["its"]
 
-        full_data = fulldata[0][:, indices]  
+        full_data = fulldata[0][:, indices]
 
         xedges = np.linspace(data_mapped[0].min(), data_mapped[0].max(), 100)
         xcenters = (xedges[:-1] + xedges[1:]) / 2
@@ -178,34 +210,34 @@ def plotting(config):
         #     plt.savefig(f'figures/{example}/{example}_eigfunc{i}.png')
         #     plt.close()
 
-        plt.figure(figsize=(12, 6))
-        plt.subplot(1, 2, 1)
+        # plt.figure(figsize=(12, 6))
+        # plt.subplot(1, 2, 1)
 
-        if data_mapped.shape[0] == 1:
-            plt.scatter(data_mapped[0], a_cg, s=10)
-        else:
-            plt.scatter(*data_mapped, c=a_cg, s=10, vmax=3)
-        plt.colorbar()
-        plt.ylabel("RC 2")
-        plt.xlabel("RC 1")
-        plt.title("$a_{11}$")
-        plt.tight_layout()
-        plt.subplot(1, 2, 2)
-        if data_mapped.shape[0] == 1:
-            plt.scatter(data_mapped[0], a_cg, s=10)
-        else:
-            plt.scatter(*data_mapped, c=a_cg, s=10)
-            plt.colorbar()
-        plt.ylabel("RC 2")
-        plt.xlabel("RC 1")
-        plt.title("$a_{11}$")
-        plt.tight_layout()
-        plt.savefig(f"figures/{example}/{example}_diffusion_{network}_{loss_name}.png")
+        # if data_mapped.shape[0] == 1:
+        #     plt.scatter(data_mapped[0], a_cg, s=10)
+        # else:
+        #     plt.scatter(*data_mapped, c=a_cg, s=10, vmax=3)
+        # plt.colorbar()
+        # plt.ylabel("RC 2")
+        # plt.xlabel("RC 1")
+        # plt.title("$a_{11}$")
+        # plt.tight_layout()
+        # plt.subplot(1, 2, 2)
+        # if data_mapped.shape[0] == 1:
+        #     plt.scatter(data_mapped[0], a_cg, s=10)
+        # else:
+        #     plt.scatter(*data_mapped, c=a_cg, s=10)
+        #     plt.colorbar()
+        # plt.ylabel("RC 2")
+        # plt.xlabel("RC 1")
+        # plt.title("$a_{11}$")
+        # plt.tight_layout()
+        # plt.savefig(f"figures/{example}/{example}_diffusion_{network}_{loss_name}.png")
         plt.close()
 
         plt.figure(figsize=(12, 6))
         plt.subplot(1, 2, 1)
-        plt.scatter(*data, c=a_cg, s=10, vmax=4)
+        plt.scatter(*data, c=a_cg, s=10, vmax=10)
         plt.colorbar()
         plt.ylabel("RC 2")
         plt.xlabel("RC 1")
@@ -218,7 +250,20 @@ def plotting(config):
         plt.xlabel("RC 1")
         plt.title("$a_{11}$")
         plt.tight_layout()
-        plt.savefig(f"figures/{example}/{example}_diffusion_xy_{network}_{loss_name}.png")
+        plt.savefig(
+            f"figures/{example}/{example}_diffusion_xy_{network}_{loss_name}_analysis.png"
+        )
+        plt.close()
+
+        plt.figure()
+        plt.scatter(*data, c=a_cg, s=10, vmax=18)
+        plt.colorbar()
+        plt.ylabel("RC 2")
+        plt.xlabel("RC 1")
+        plt.tight_layout()
+        plt.savefig(
+            f"figures/{example}/{example}_diffusion_xy_{network}_{loss_name}.png"
+        )
         plt.close()
 
         plt.figure()
@@ -230,9 +275,7 @@ def plotting(config):
         plt.xlabel("Epoch")
         plt.legend(["Training Loss", "Validation Loss"])
         plt.tight_layout()
-        plt.savefig(
-            f"figures/{example}/{example}_loss_{network}_{loss_name}.png"
-        )
+        plt.savefig(f"figures/{example}/{example}_loss_{network}_{loss_name}.png")
         plt.close()
 
         plt.figure()
@@ -243,7 +286,9 @@ def plotting(config):
         plt.xlabel("RC1")
         plt.ylabel("RC2", rotation=0)
         plt.tight_layout()
-        plt.savefig(f"figures/{example}/{example}_samples_cg_mapped_{network}_{loss_name}.png")
+        plt.savefig(
+            f"figures/{example}/{example}_samples_cg_mapped_{network}_{loss_name}.png"
+        )
         plt.close()
 
         plt.figure()
@@ -256,23 +301,28 @@ def plotting(config):
         plt.ylabel("y", rotation=0)
         # plt.title('C) PCCA States')
         plt.tight_layout()
-        plt.savefig(f"figures/{example}/{example}_pcca_cg_inversed_{network}_{loss_name}.png")
-        plt.close()
-
-        plt.figure()
-        marker = ["o", "^", "*", "s"]
-        pcca_tol = 0.7
-        for ii in range(chi_const_learned.shape[1]):
-            ind = np.where(chi_const_learned[:, ii] >= pcca_tol)[0]
-            plt.scatter(*full_data[:, indices_const_learned][:, ind], marker=marker[ii])
-        plt.xlabel("x")
-        plt.ylabel("y", rotation=0)
-        # plt.title('C) PCCA States')
-        plt.tight_layout()
         plt.savefig(
-            f"figures/{example}/{example}_pcca_cg_inversed_condiff_{network}.png"
+            f"figures/{example}/{example}_pcca_cg_inversed_{network}_{loss_name}.png"
         )
         plt.close()
+
+        if loss_name == "vamp_condiff":
+            plt.figure()
+            marker = ["o", "^", "*", "s"]
+            pcca_tol = 0.7
+            for ii in range(chi_const_learned.shape[1]):
+                ind = np.where(chi_const_learned[:, ii] >= pcca_tol)[0]
+                plt.scatter(
+                    *full_data[:, indices_const_learned][:, ind], marker=marker[ii]
+                )
+            plt.xlabel("x")
+            plt.ylabel("y", rotation=0)
+            # plt.title('C) PCCA States')
+            plt.tight_layout()
+            plt.savefig(
+                f"figures/{example}/{example}_pcca_cg_inversed_condiff_{network}.png"
+            )
+            plt.close()
 
         # plt.figure()
         # for ii in range(config.n_clusters):
@@ -309,8 +359,7 @@ def plotting(config):
 
     elif example == "deca":
         cg_res = np.load(
-            config.data_path
-            + f"/{example}_error_{network}_{loss_name}.npz"
+            config.data_path + f"/{example}_error_{network}_{loss_name}.npz"
         )
 
         data = cg_res["test_data"].T
@@ -333,7 +382,8 @@ def plotting(config):
 
         its_learned = gedmd_learned["its"]
         its_ref = gedmd_ref["its"]
-        data_chi = gedmd_learned["data"]
+        data_chi_learned = gedmd_learned["data"]
+        chi_learned = gedmd_learned["chi"]
         chi_ref = gedmd_ref["chi"]
         data_chi_ref = gedmd_ref["data"]
 
@@ -341,16 +391,16 @@ def plotting(config):
         plt.figure()
         plt.errorbar(
             np.arange(1, config.n_clusters),
-            np.mean(its_edmd, axis=1) / rescale,
-            yerr=np.std(its_edmd, axis=1) / rescale,
+            np.mean(its_edmd[:config.n_clusters-1], axis=1) / rescale,
+            yerr=np.std(its_edmd[:config.n_clusters-1], axis=1) / rescale,
             fmt="o",
             capsize=6,
             label="EDMD - Reference",
         )
         plt.errorbar(
             np.arange(1, config.n_clusters),
-            np.mean(its_ref, axis=1),
-            yerr=np.std(its_ref, axis=1),
+            np.mean(its_ref[:config.n_clusters-1], axis=1),
+            yerr=np.std(its_ref[:config.n_clusters-1], axis=1),
             fmt="o",
             capsize=6,
             label="gEDMD - Reference",
@@ -394,27 +444,63 @@ def plotting(config):
         plt.xlabel("Epoch")
         plt.legend(["Train Loss", "Validation Loss", "Reference Loss"])
         plt.tight_layout()
-        plt.savefig(
-            f"figures/{example}/{example}_loss_{network}_{loss_name}.png"
-        )
+        plt.savefig(f"figures/{example}/{example}_loss_{network}_{loss_name}.png")
         plt.close()
 
         plt.figure()
-        plt.scatter(*data_chi[:2])
-        plt.xlabel('RC1')
-        plt.ylabel('RC2', rotation=0)
+        plt.scatter(*data_mapped[:2])
+        plt.xlabel("RC1")
+        plt.ylabel("RC2", rotation=0)
         plt.tight_layout()
-        plt.savefig(f'figures/{example}/{example}_samples_cg12_{network}_{loss_name}.png')
+        plt.savefig(
+            f"figures/{example}/{example}_samples_cg12_{network}_{loss_name}.png"
+        )
         plt.close()
 
-        if data_chi_ref.shape[0] >= 4:
+        if data_mapped.shape[0] >= 4:
             plt.figure()
-            plt.scatter(*data_chi[2:4])
-            plt.xlabel('RC1')
-            plt.ylabel('RC2', rotation=0)
+            plt.scatter(*data_mapped[2:4])
+            plt.xlabel("RC1")
+            plt.ylabel("RC2", rotation=0)
             plt.tight_layout()
-            plt.savefig(f'figures/{example}/{example}_samples_cg34_{network}_{loss_name}.png')
+            plt.savefig(
+                f"figures/{example}/{example}_samples_cg34_{network}_{loss_name}.png"
+            )
             plt.close()
+
+        plt.figure()
+        plt.scatter(
+            *data_mapped[:2], c=a_cg[0, 0], s=10
+        )  # vmax=80 for nf and 20 for resnet
+        plt.colorbar()
+        plt.xlabel("RC 1")
+        plt.ylabel("RC 2", rotation=0)
+        plt.tight_layout()
+        plt.savefig(f"figures/{example}/{example}_diffusion1_{network}_{loss_name}.png")
+        plt.close()
+
+        plt.figure()
+        plt.scatter(
+            *data_mapped[:2], c=a_cg[1, 1], s=10
+        )  # vmax=1500 for nf and 6 for resnet
+        plt.colorbar()
+        plt.xlabel("RC 1")
+        plt.ylabel("RC 2", rotation=0)
+        plt.tight_layout()
+        plt.savefig(f"figures/{example}/{example}_diffusion2_{network}_{loss_name}.png")
+        plt.close()
+
+        plt.figure()
+        marker = ["o", "^", "*", "s"]
+        for ii in range(chi_learned.shape[1]):
+            ind = np.where(chi_learned[:, ii] >= 0.8)[0]
+            plt.scatter(*data_chi_learned[:2, ind], marker=marker[ii])
+        plt.xlabel("RC 1")
+        plt.ylabel("RC 2", rotation=0)
+        # plt.title('PCCA States')
+        plt.tight_layout()
+        plt.savefig(f"figures/{example}/{example}_pcca_cg_{network}_{loss_name}.png")
+        plt.close()
 
     elif example == "ntl9":
         cg_res = np.load(
@@ -427,8 +513,9 @@ def plotting(config):
         a_cg = cg_res["a_cg"]
         err_tr = cg_res["err_tr"]
         err_val = cg_res["err_val"]
-        diff_const_list = cg_res["diff_const_list"]
 
+        if config.order_swapped:
+            data = data[::-1]
         gedmd_ref = np.load(config.data_path + f"/{example}_gedmd_ref.npz")
         gedmd_learned = np.load(
             config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned.npz"
@@ -451,7 +538,6 @@ def plotting(config):
         chi_learned = gedmd_learned["chi"]
         data_chi_learned = gedmd_learned["data"]
         indices_learned = gedmd_learned["indices"]
-
 
         rescale = np.mean(its_edmd, axis=1)[0] / np.mean(its_ref, axis=1)[0]
 
@@ -506,9 +592,7 @@ def plotting(config):
         plt.xlabel("Epoch")
         plt.legend(["Train Loss", "Validation Loss", "Reference Loss"])
         plt.tight_layout()
-        plt.savefig(
-            f"figures/{example}/{example}_loss_{network}_{loss_name}.png"
-        )
+        plt.savefig(f"figures/{example}/{example}_loss_{network}_{loss_name}.png")
         plt.close()
 
         pcca_tol = 0.7
@@ -530,7 +614,7 @@ def plotting(config):
             ind = np.where(chi_learned[:, ii] >= pcca_tol)[0]
             plt.scatter(*data_chi_learned[:2, ind], marker=marker[ii])
         plt.xlabel("RC 1")
-        plt.ylabel("RC 2", rotation=0)
+        plt.ylabel("RC 2")
         # plt.title('PCCA States')
         plt.tight_layout()
         plt.savefig(f"figures/{example}/{example}_pcca_cg_{network}_{loss_name}.png")
@@ -542,9 +626,29 @@ def plotting(config):
             ind = np.where(chi_learned[:, ii] >= pcca_tol)[0]
             plt.scatter(*data[:, indices_learned][:2, ind], marker=marker[ii])
         plt.xlabel("TIC 1")
-        plt.ylabel("TIC 2", rotation=0)
+        plt.ylabel("TIC 2")
         plt.tight_layout()
-        plt.savefig(f"figures/{example}/{example}_pcca_cg_inversed_{network}_{loss_name}.png")
+        plt.savefig(
+            f"figures/{example}/{example}_pcca_cg_inversed_{network}_{loss_name}.png"
+        )
+        plt.close()
+        print(np.mean(a_cg[0, 0]), np.mean(a_cg[1, 1]))
+        plt.figure()
+        plt.scatter(*data_mapped[:2], c=a_cg[0, 0], s=10)  # vmax=80 for nf and 20 for resnet
+        plt.colorbar()
+        plt.xlabel("RC 1")
+        plt.ylabel("RC 2")
+        plt.tight_layout()
+        plt.savefig(f"figures/{example}/{example}_diffusion1_{network}_{loss_name}.png")
+        plt.close()
+
+        plt.figure()
+        plt.scatter(*data_mapped[:2], c=a_cg[1, 1], s=10)  # vmax=1500 for nf and 6 for resnet
+        plt.colorbar()
+        plt.xlabel("RC 1")
+        plt.ylabel("RC 2")
+        plt.tight_layout()
+        plt.savefig(f"figures/{example}/{example}_diffusion2_{network}_{loss_name}.png")
         plt.close()
 
         if loss_name == "vamp_condiff":
@@ -554,21 +658,11 @@ def plotting(config):
                 ind = np.where(chi_const_learned[:, ii] >= pcca_tol)[0]
                 plt.scatter(*data[:, indices_const_learned][:2, ind], marker=marker[ii])
             plt.xlabel("x")
-            plt.ylabel("y", rotation=0)
+            plt.ylabel("y")
             # plt.title('C) PCCA States')
             plt.tight_layout()
             plt.savefig(
-                f"figures/{example}/{example}_pcca_cg_inversed_condiff_{network}.png"
-            )
-            plt.close()
-
-            plt.figure()
-            plt.plot(diff_const_list, "o")
-            plt.ylabel("Constant Diff. Value")
-            plt.xlabel("Epoch")
-            plt.tight_layout()
-            plt.savefig(
-                f"figures/{example}/{example}_diff_const_{network}.png"
+                f"figures/{example}/{example}_pcca_cg_inversed_{network}_condiff.png"
             )
             plt.close()
 
@@ -585,9 +679,7 @@ def plotting(config):
         err_val = cg_res["err_val"]
 
         gedmd_ref = np.load(config.data_path + f"/{example}_gedmd_ref.npz")
-        gedmd_learned = np.load(
-            config.data_path + f"/{example}_gedmd_learned.npz"
-        )
+        gedmd_learned = np.load(config.data_path + f"/{example}_gedmd_learned.npz")
 
         its_ref = gedmd_ref["its"]
         chi_ref = gedmd_ref["chi"]
@@ -640,9 +732,7 @@ def plotting(config):
         plt.xlabel("Epoch")
         plt.legend(["Train Loss", "Validation Loss", "Reference Loss"])
         plt.tight_layout()
-        plt.savefig(
-            f"figures/{example}/{example}_loss_{config.nn_params.loss}.png"
-        )
+        plt.savefig(f"figures/{example}/{example}_loss_{config.nn_params.loss}.png")
         plt.close()
 
         # pcca_tol = 0.7

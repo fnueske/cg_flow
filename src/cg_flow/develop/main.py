@@ -1,21 +1,18 @@
 import argparse
-from pathlib import Path
-import torch
-import numpy as np
 import time
+from pathlib import Path
 
-from cg_flow.develop.analyses.modules.scriptutil import load_config
-from cg_flow.develop.data import get_preprocessor
-from cg_flow.develop.analyses.gedmd import gedmd_analysis
+import numpy as np
+import torch
+
 from cg_flow.develop.analyses.edmd import edmd_analysis
-from cg_flow.develop.analyses.rc_learning import rc_learning_analysis
-from cg_flow.develop.plotting import plotting, checkpoints_plots
+from cg_flow.develop.analyses.gedmd import gedmd_analysis
+from cg_flow.develop.analyses.modules.scriptutil import load_config
 from cg_flow.develop.analyses.modules.tools import data_splitting
-import sys
+from cg_flow.develop.analyses.rc_learning import rc_learning_analysis
+from cg_flow.develop.data import get_preprocessor
+from cg_flow.develop.plotting import checkpoints_plots, plotting
 
-# from src.preprocessing import get_preprocessor
-# from src.analysis.gedmd import run_gedmd
-# import src.plotting as plot
 
 def main(config_path: str):
     # Load config
@@ -63,7 +60,7 @@ def main(config_path: str):
 
     t0 = time.time()
     
-    x, diffusion, diff_const = rc_learning_analysis(x, diffusion, indices, config)
+    x, diffusion = rc_learning_analysis(x, diffusion, indices, config) # diff_const
     print("Reaction coordinate learning completed.")
 
     print(f"Time taken for learning the reaction coordinates: {(time.time()-t0)/60:.2f} minutes")
@@ -75,15 +72,15 @@ def main(config_path: str):
 
     # gEDMD analysis on the learned reaction coordinates with constant diffusion
     if config.nn_params.loss == "vamp_condiff":
-        gedmd_analysis(x, diff_const, 0.8, config, saved_tag=f"{config.nn_params.nnetwork}_learned_const")
+        gedmd_analysis(x, config.diff_const, 0.8, config, saved_tag=f"{config.nn_params.nnetwork}_learned_const")
 
         print("gEDMD analysis on learned reaction coordinates with constant diffusion completed.")
 
     # Plotting
-    # checkpoints_plots(config)
+    checkpoints_plots(config)
 
     plotting(config)
-    print("Plotting completed.")
+    # print("Plotting completed.")
     
 if __name__ == "__main__":
 

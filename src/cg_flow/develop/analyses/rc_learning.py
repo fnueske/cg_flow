@@ -40,36 +40,35 @@ def rc_learning_analysis(data, diffusion, indices, config):
         diffusion[:, :, indices[2]].T,
         device=device,
         dtype=torch.float64,
-        requires_grad=True,
     )
 
     batch_size = config.nn_params.batch_size
 
     train_data = torch.utils.data.TensorDataset(X_tr, diff_mat_tr)
     loader_train = torch.utils.data.DataLoader(
-        train_data, batch_size=batch_size, drop_last=True
+        train_data, batch_size=batch_size, drop_last=True, shuffle=True
     )
 
     val_data = torch.utils.data.TensorDataset(X_val, diff_mat_val)
     loader_val = torch.utils.data.DataLoader(
-        val_data, batch_size=batch_size, drop_last=True
+        val_data, batch_size=batch_size, drop_last=True, shuffle=True
     )
-
+    
     if config.nn_params.nnetwork == "ff":
         net, err_tr, err_val = ff_init(loader_train, loader_val, config, device)
         net.eval()
         x_test_mapped = net(X_test)
-        diff_const = []
+        # diff_const = []
 
     elif config.nn_params.nnetwork == "nf":
-        net, err_tr, err_val, diff_const = nf_init(
+        net, err_tr, err_val = nf_init( # diff_const
             loader_train, loader_val, config, device
         )
         net.eval()
         x_test_mapped, _ = net(X_test)
 
     elif config.nn_params.nnetwork == "resnet":
-        net, err_tr, err_val, diff_const = resnet_init(
+        net, err_tr, err_val = resnet_init( # diff_const
             loader_train, loader_val, config, device
         )
         net.eval()
@@ -89,8 +88,8 @@ def rc_learning_analysis(data, diffusion, indices, config):
             outputs=x_test_mapped[:, : config.slow_cg_dim],
             inputs=X_test,
             grad_outputs=v,
-            create_graph=False,
-            retain_graph=False if i == config.slow_cg_dim - 1 else True,
+            create_graph= False,
+            retain_graph= True,
         )[0]
 
         jacobians[:, :, i] = row_grad
@@ -101,10 +100,12 @@ def rc_learning_analysis(data, diffusion, indices, config):
     a_cg = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
     a_cg = a_cg.permute(1, 2, 0).detach().cpu().numpy()
 
-    if config.nn_params.loss == "vamp_condiff":
-        a_con = np.exp(net.diff_const.detach().cpu().numpy())[0]
-    else:
-        a_con = None
+    # if config.nn_params.loss == "vamp_condiff":
+    #     # a_con = np.exp(net.diff_const.detach().cpu().numpy())[0]
+    #     # a_con = net.diff_const.detach().cpu().numpy()[0]**2
+    #     a_con = config.diff_const
+    # else:
+    #     a_con = None
 
     np.savez(
         config.data_path
@@ -115,8 +116,8 @@ def rc_learning_analysis(data, diffusion, indices, config):
         test_data_mapped=x_test_mapped[:, : config.slow_cg_dim].detach().cpu().numpy(),
         test_indices=indices[2],
         a_cg=a_cg,
-        diff_const=a_con,
-        diff_const_list=diff_const,
+        # diff_const=a_con,
+        # diff_const_list=diff_const,
     )
 
-    return x_test_mapped[:, : config.slow_cg_dim].cpu().detach().numpy().T, a_cg, a_con
+    return x_test_mapped[:, : config.slow_cg_dim].cpu().detach().numpy().T, a_cg #, a_con

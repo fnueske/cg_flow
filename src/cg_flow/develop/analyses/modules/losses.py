@@ -38,33 +38,73 @@ def loss_vamp(x_mapped, x, net, omega, diff_traj, config, mode_flag):
 
         jacobians[:, :, i] = row_grad
 
-    jacobians = torch.squeeze(jacobians)
+    # if config.example == "lemon":
+    #     C1_simp = 0.5952
+    #     C2_simp = 0.5605
+    #     ratio = C1_simp/C2_simp
+    #     jacobians = torch.squeeze(jacobians)
+    #     a_cg = (
+    #         ratio*config.diff_mult
+    #         / config.beta
+    #         * (jacobians[:, 0] ** 2 + jacobians[:, 1] ** 2)
+    #     )
+    #     a_cg = a_cg[None, None, :]
+    # else:
+    #     a_cg_aux = torch.einsum("ijl, ijk -> ikl", diff_traj, jacobians)
+    #     a_cg = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
+    #     a_cg = a_cg.permute(1, 2, 0)
 
-    if config.example == "lemon":
-        a_cg = (
-            config.diff_const
-            / config.beta
-            * (jacobians[:, 0] ** 2 + jacobians[:, 1] ** 2)
-        )
-        a_cg = a_cg[None, None, :]
-    else:
-        a_cg_aux = torch.einsum("ijl, ijk -> ikl", diff_traj, jacobians)
-        a_cg = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
-        a_cg = a_cg.permute(1, 2, 0)
+    a_cg_aux = torch.einsum("ijl, ijk -> ikl", diff_traj, jacobians)
+    a_cg = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
+    a_cg = a_cg.permute(1, 2, 0)
+
 
     M0, Ml = rf.M_RFF_Generator(x_mapped[:, : config.slow_cg_dim], omega, a=a_cg)
     M = torch.matmul(M0.t(), M0)
 
-    # Lr = rf.eigen_decomposition_simplified(
-    #     M, Ml, tol=1e-8, r_max=2 * config.n_clusters, r_min=config.n_clusters
+    # if config.example == "lemon" and (config.nn_params.loss == "vamp" or config.nn_params.nnetwork == "resnet"):
+    #     Lr = rf.eigen_decomposition_simplified(
+    #         M, Ml, tol=1e-8, r_max=2 * config.n_clusters, r_min=config.n_clusters
+    #     )
+    #     loss = torch.einsum("ij,ij->", Lr, Lr) / Lr.size()[0]
+    # else:
+    #     eigs, _, _, _ = rf.eigen_decomposition(
+    #         M, Ml, tol=1e-8, r_max=Ml.size(-1), r_min=config.n_clusters
+    #     )
+    #     loss = torch.sum(eigs[1 : config.n_clusters] ** 2)
+
+    L = rf.eigen_decomposition_simplified(
+            M, Ml, tol=1e-8, r_max=2 * config.n_clusters, r_min=config.n_clusters
+        )
+    loss = torch.einsum("ij,ij->", L, L) / L.size()[0]
+
+    # eigs, _, _, L = rf.eigen_decomposition(
+    #     M, Ml, tol=1e-8, r_max=Ml.size(-1), r_min=config.n_clusters
     # )
-    # loss = torch.einsum("ij,ij->", Lr, Lr) / Lr.size()[0]
+    # loss = torch.sum(eigs[1 : config.n_clusters] ** 2)
 
-    eigs, _, _, _ = rf.eigen_decomposition(
-        M, Ml, tol=1e-8, r_max=Ml.size(-1), r_min=config.n_clusters
-    )
-    loss = torch.sum(eigs[1 : config.n_clusters] ** 2)
+    if config.nn_params.loss == "vamp_condiff":
+        a_constant = torch.tensor([config.diff_const], dtype=torch.float64, device=x_mapped.device)
+        
+        M0, Ml = rf.M_RFF_Generator(
+            x_mapped[:, : config.slow_cg_dim], omega, a=a_constant
+        )
+        M = torch.matmul(M0.t(), M0)
 
+        eigs_const, _, _, L_const = rf.eigen_decomposition(
+            M, Ml, tol=1e-8, r_max=Ml.size(-1), r_min=config.n_clusters
+        )
+
+        loss_gen = L - L_const
+
+        loss_diff = torch.einsum("ij,ij->", loss_gen, loss_gen) / loss_gen.size()[0]
+
+        # loss_diff = torch.norm(eigs[1:config.n_clusters] - eigs_const[1:config.n_clusters])
+
+        loss = loss + config.nn_params.lambda_weight_diff * loss_diff
+
+        
+    
     return loss
 
 
@@ -302,8 +342,10 @@ def loss_diff_mod(x_mapped, net, omega, config):
 
     omega = torch.from_numpy(omega).to(x_mapped.device).to(x_mapped.dtype)
 
+    a_constant = torch.tensor([config.diff_const], dtype=torch.float64, device=x_mapped.device) # 5 for ntl9 in nf and 2 for resnet, 5 for deca, 2 for lemon
+    
     M0, Ml = rf.M_RFF_Generator(
-        x_mapped[:, : config.slow_cg_dim], omega, a=torch.exp(net.diff_const)
+        x_mapped[:, : config.slow_cg_dim], omega, a=a_constant # net.diff_const**2, torch.exp(net.diff_const)
     )
     M = torch.matmul(M0.t(), M0)
 
@@ -311,7 +353,7 @@ def loss_diff_mod(x_mapped, net, omega, config):
     #     M, Ml, tol=1e-8, r_max=2 * config.n_clusters, r_min=config.n_clusters
     # )
     # loss_a_con = torch.einsum("ij,ij->", Lr, Lr) / Lr.size()[0]
-    
+
     eigs, _, _, _ = rf.eigen_decomposition(
         M, Ml, tol=1e-8, r_max=Ml.size(-1), r_min=config.n_clusters
     )
@@ -431,36 +473,6 @@ def loss_kl_gaussian(x_mapped, config):
     # print(kl)
     # print('asd')
     return kl
-
-
-def loss_vampnet(x_mapped, x, config):
-    if config.example == "cln":
-        print("The vampnet loss has not yet implemented for Chignolin!")
-        exit()
-    x_mapped = x_mapped[:, 0][:, None]
-
-    omega = torch.from_numpy(omega).to(x_mapped.device).to(x_mapped.dtype)
-
-    dy1_dx = torch.autograd.grad(
-        outputs=x_mapped,
-        inputs=x,
-        grad_outputs=torch.ones_like(x_mapped),
-        create_graph=True,
-    )[0]
-
-    a_cg = (
-        config.diff_const / config.beta * (dy1_dx[:, 0] ** 2 + dy1_dx[:, 1] ** 2)
-    )  # + 1e-3
-
-    M0, Ml = rf.M_RFF_Generator(x_mapped, omega, a=a_cg[None, None, :])
-    M = torch.matmul(M0.t(), M0)
-
-    Lr = rf.eigen_decomposition_simplified(M, Ml, tol=1e-8, r_max=10)  # Ml.size(-1)
-    loss = torch.einsum("ij,ij->", Lr, Lr) / Lr.size()[0]
-
-    # eigs, _, _, _ = rf.eigen_decomposition(M,Ml,tol=1e-8, r_max=Ml.size(-1)) #
-    # loss = torch.sum(eigs[1:4]**2)
-    return loss
 
 
 def loss_eigfunc(net, x_mapped, x, config):

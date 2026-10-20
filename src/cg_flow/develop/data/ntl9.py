@@ -27,7 +27,7 @@ class Ntl9Preprocessor(BasePreprocessor):
         
     def data_loader(self, config) -> tuple[list, list, float, list, int]:
 
-        config.diff_const = 2 / self.beta/ self.M / self.gamma
+        config.diff_mult = 2 / self.beta/ self.M / self.gamma
         config.beta = self.beta        
         config.dt = self.dt*self.delta
 
@@ -78,7 +78,7 @@ class Ntl9Preprocessor(BasePreprocessor):
                 diff_traj = np.load(f'data/ntl9/ntl9_jac{i}.npy')
                 diff_traj_red = np.einsum("ijlr, ik -> kjlr", diff_traj, trans_mat, optimize=True) # dimension: [cg_dim,39,3,chunk]
                 print('Jacobian shape:', diff_traj_red.shape)
-                diffusion[...,indxs] = config.diff_const * np.einsum("gikl, hikl -> ghl",
+                diffusion[...,indxs] = config.diff_mult * np.einsum("gikl, hikl -> ghl",
                                         diff_traj_red, diff_traj_red, optimize=True) # this has unit [nm^2/ps^2] and 
                                                                                         # dimension: [cg_dim,cg_dim, chunk]
             np.save(config.data_path+'/ntl9_diff.npy', diffusion)

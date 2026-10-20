@@ -7,15 +7,17 @@
     "n_clusters": 3,
     "rff_sigma": 1,
     "rff_nfeat": 300,
+    "diff_const": 15,
+    "lambda_weight": 15,
     "order_swapped": false,
     "example": "ntl9",
     "nn_params":{
-        "retrain": true,
+        "retrain": false,
         "loss": "vamp_condiff",
-        "nnetwork": "resnet",
+        "nnetwork": "nf",
         "hidden_size": 64,
-        "epochs": 60,
-        "initial_lr": 2e-4,
+        "epochs": 50,
+        "initial_lr": 1e-4,
         "n_layers": 10,
         "batch_size": 4000
     }

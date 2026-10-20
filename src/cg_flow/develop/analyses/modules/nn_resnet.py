@@ -42,7 +42,7 @@ class ResNetMap(nn.Module):
 
         self.output_proj = nn.Linear(hidden_dim, output_dim)
 
-        self.diff_const = nn.Parameter(torch.tensor([.01], dtype=torch.float64))
+        # self.diff_const = nn.Parameter(torch.tensor([1], dtype=torch.float64))
 
     def forward(self, x):
 
@@ -66,27 +66,26 @@ def train(net, loader_train, loader_val, config, device):
     nnetwork = config.nn_params.nnetwork
     example = config.example
     retrain = config.nn_params.retrain
+    lambda_weight_diff = config.lambda_weight
 
     if retrain:
-        # optimizer = torch.optim.Adam(net.parameters(), lr=initial_lr)
-        net_params = [p for p in net.parameters() if p is not net.diff_const]
-        optimizer = torch.optim.Adam(
-            [
-                {"params": net_params, "lr": initial_lr},  # Standard LR for the network
-                {
-                    "params": [net.diff_const],
-                    "lr": 5e-2,
-                },  # Larger LR for the scalar parameter
-            ]
-        )
+        optimizer = torch.optim.Adam(net.parameters(), lr=initial_lr)
+        # net_params = [p for p in net.parameters() if p is not net.diff_const]
+        # optimizer = torch.optim.Adam(
+        #     [
+        #         {"params": net_params, "lr": initial_lr},  # Standard LR for the network
+        #         {
+        #             "params": [net.diff_const],
+        #             "lr": 5e-2,
+        #         },  # Larger LR for the scalar parameter
+        #     ]
+        # )
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, factor=0.8, patience=10, min_lr=1e-5, cooldown=5
         )
 
-        epoch_train_losses, epoch_val_losses, epoch_diff_const = [], [], []
+        epoch_train_losses, epoch_val_losses = [], [] # , epoch_diff_const, []
         best_val_loss = float("inf")
-
-        lambda_weight_diff = 1  # 0.4 works for lemon, 2 for new diff_con of ntl9
 
         ## Trainings Loop
         pbar_epoch = tqdm(range(epochs), desc="Training Progress")
@@ -143,9 +142,10 @@ def train(net, loader_train, loader_val, config, device):
                             config,
                             mode_flag="train",
                         )
-                        loss = lossvamp + lambda_weight_diff * torch.norm(
-                            lossvamp - loss_diff_mod(output, net, Omega, config)
-                        )
+                        # loss = lossvamp + lambda_weight_diff * torch.norm(
+                        #     lossvamp - loss_diff_mod(output, net, Omega, config)
+                        # )
+                        loss = lossvamp
                     else:
                         raise ValueError(f"Unknown loss: {loss_name}")
                 except torch._C._LinAlgError:
@@ -194,13 +194,12 @@ def train(net, loader_train, loader_val, config, device):
                             config,
                             mode_flag="val",
                         )
-                        val_loss = lossvamp + lambda_weight_diff * torch.norm(
-                            lossvamp - loss_diff_mod(output_val, net, Omega, config)
-                        )
+                        # val_loss = lossvamp + lambda_weight_diff * torch.norm(
+                        #     lossvamp - loss_diff_mod(output_val, net, Omega, config)
+                        # )
+                        val_loss = lossvamp 
                         # val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, config, mode_flag='val') + \
                         #             lambda_weight_diff* loss_diff_mod(output_val, data_val, net, Omega, diff_jac_val, config)
-                        if epoch % 10 == 0:
-                            print(torch.exp(net.diff_const))
                     else:
                         raise ValueError(f"Unknown loss: {input.loss}")
 
@@ -213,7 +212,9 @@ def train(net, loader_train, loader_val, config, device):
                 nan_counter += 1
 
             scheduler.step(torch.stack(loss_val_list).mean())
-            epoch_diff_const.append(np.exp(net.diff_const.item()))
+            # epoch_diff_const.append(np.exp(net.diff_const.item()))
+            # epoch_diff_const.append(net.diff_const.item()**2)
+                        
 
             epoch_val_losses.append(
                 np.mean([x.item() for x in loss_val_list])
@@ -272,9 +273,9 @@ def train(net, loader_train, loader_val, config, device):
         cg_res = np.load(data_path + f"/{example}_error_{nnetwork}_{loss_name}.npz")
         epoch_train_losses = cg_res["err_tr"]
         epoch_val_losses = cg_res["err_val"]
-        epoch_diff_const = cg_res["diff_const_list"]
+        # epoch_diff_const = cg_res["diff_const_list"]
 
-    return net, epoch_train_losses, epoch_val_losses, epoch_diff_const
+    return net, epoch_train_losses, epoch_val_losses#, epoch_diff_const
 
 
 def resnet_init(loader_train, loader_val, config, device):

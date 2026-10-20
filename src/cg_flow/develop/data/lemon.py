@@ -1,17 +1,16 @@
-from typing import Tuple
-import numpy as np
 import h5py
-from pathlib import Path
+import numpy as np
+
+from cg_flow.develop.analyses.modules.Lemon_Slice_nonsym import LemonSlice
 
 from .base import BasePreprocessor
-from cg_flow.develop.analyses.modules.Lemon_Slice_nonsym import LemonSlice
 
 
 class LemonPreprocessor(BasePreprocessor):
     def __init__(self):
         super().__init__()
 
-    def data_loader(self, config) -> Tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    def data_loader(self, config) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
         delta = 1
         
         lemonslice = LemonSlice(k=4, beta=config.beta)
@@ -43,13 +42,14 @@ class LemonPreprocessor(BasePreprocessor):
 
 
         diffusion = np.zeros(
-            (cg_data_full.shape[0], cg_data_full.shape[0], cg_data_full.shape[1]),
-            dtype=cg_data_full.dtype,
+            (X_full.shape[0], X_full.shape[0], X_full.shape[1]),
+            dtype=X_full.dtype,
         )
-        diffusion[0,0, :] = ratio*config.diff_const/config.beta
+        diffusion[0,0, :] = ratio*config.diff_mult/config.beta
+        diffusion[1,1, :] = ratio*config.diff_mult/config.beta
 
         data_split_ratio = [0.1, 0.1, 0.1]
         lag = 10
 
 
-        return X_full, diffusion, data_split_ratio, cg_data_full, lag, X_pol_full
+        return X_full, diffusion, data_split_ratio, X_full, lag, X_pol_full

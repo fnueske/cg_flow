@@ -19,7 +19,7 @@ class DecaPreprocessor(BasePreprocessor):
         # gamma = 100 # friction coefficient
         beta = 1 / (8.314462618e-3*300) # 1/kT in mol/kJ
         lag = 40 # lag time in ps
-        config.diff_const = 2 / beta #/ gamma
+        config.diff_mult = 2 / beta #/ gamma
         config.beta = beta        
         config.dt = dt*delta
 
@@ -75,7 +75,7 @@ class DecaPreprocessor(BasePreprocessor):
 
                 unique_indices, remapped_dih_indices = np.unique(dih_indices, return_inverse=True)
                 remapped_dih_indices = remapped_dih_indices.reshape(dih_indices.shape)
-                mass = np.load(f'data/deca/masses.npy')
+                mass = np.load('data/deca/masses.npy')
 
                 masses = np.array([mass[j] for j in unique_indices])
 
@@ -89,7 +89,7 @@ class DecaPreprocessor(BasePreprocessor):
                 )
 
                 diff_mat = np.einsum('ijkl,k->ijkl', diff_traj, 1/masses)
-                diff_mat = config.diff_const * np.einsum('ijkl,imkl->ijm', diff_mat, diff_traj).T
+                diff_mat = config.diff_mult * np.einsum('ijkl,imkl->ijm', diff_mat, diff_traj).T
                 diffusion.append(diff_mat)
 
             else:

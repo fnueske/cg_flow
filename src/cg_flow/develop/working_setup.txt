@@ -1,4 +1,4 @@
-LemonSlice - nf/resnet - vamp:
+LemonSlice - nf - vamp:
 {
     "data_path": "results",
     "dt":0.001,
@@ -6,60 +6,131 @@ LemonSlice - nf/resnet - vamp:
     "cg_dim":2,
     "slow_cg_dim":1,
     "n_clusters":4,
-    "rff_sigma": config.slow_cg_dim/2,
+    "rff_sigma": 0.5,
     "rff_nfeat": 200,
     "example": "lemon",
     "beta": 1,
+    "diff_const": 2,
+    "lambda_weight": 40, 
     "new_data": false,
     "pretrained_weights": false,
     "nn_params":{
         "retrain": true,
-        "loss": "slow_fast",
+        "loss": "vamp",
         "nnetwork": "nf",
-        "hidden_size": 64,
-        "epochs": 100,
-        "initial_lr": 1e-3,
-        "n_layers": 10,
-        "batch_size": 1000
-    }
-}
-LemonSlice - nf/resnet - vamp/constant-diffusion:
-{
-    -   Same as above.
-    -   net_params = [p for p in net.parameters() if p is not net.diff_const]
-        optimizer = torch.optim.Adam([
-            {'params': net_params, 'lr': initial_lr},  # Standard LR for the network
-            {'params': [net.diff_const], 'lr': 1e-2}                # Larger LR for the scalar parameter
-        ])
-
-    -   constant-diffusion loss is based on the first 4 eigenvalues, and not the norm of the generator, despite the case for vamp
-    -   lambda_weight_diff: 10
-}
-
-ntl9 - nf/resnet - vamp:
-{
-    "data_path": "results",
-    "dt":0.001,
-    "return_dlogp": false,
-    "cg_dim":4,
-    "slow_cg_dim":2,
-    "n_clusters":3,
-    "rff_sigma": 1,
-    "rff_nfeat": 300,
-    "order_swapped": false,
-    "example": "ntl9",
-    "nn_params":{
-        "retrain": true,
-        "loss": "slow_fast",
-        "nnetwork": "resnet",
         "hidden_size": 64,
         "epochs": 100,
         "initial_lr": 5e-4,
         "n_layers": 10,
+        "batch_size": 1000
+    }
+}
+LemonSlice - nf - vamp/condiff:
+
+{
+    "data_path": "results",
+    "dt":0.001,
+    "return_dlogp": false,
+    "cg_dim":2,
+    "slow_cg_dim":1,
+    "n_clusters":4,
+    "rff_sigma": 0.5,
+    "rff_nfeat": 200,
+    "example": "lemon",
+    "beta": 1,
+    "diff_const": 2,
+    "lambda_weight": 38, 
+    "new_data": false,
+    "pretrained_weights": false,
+    "nn_params":{
+        "retrain": true,
+        "loss": "vamp_condiff",
+        "nnetwork": "nf",
+        "hidden_size": 64,
+        "epochs": 150,
+        "initial_lr": 5e-4,
+        "n_layers": 10,
+        "batch_size": 250
+    }
+}
+
+ntl9 - nf/resnet - vamp - (some of the squares of dominant eigs):
+{
+    "data_path": "results",
+    "dt":0.001,
+    "return_dlogp": false,
+    "cg_dim": 4,
+    "slow_cg_dim": 2,
+    "n_clusters": 3,
+    "rff_sigma": 1,
+    "rff_nfeat": 300,
+    "diff_const": 15,
+    "lambda_weight": 15,
+    "order_swapped": false,
+    "example": "ntl9",
+    "nn_params":{
+        "retrain": true,
+        "loss": "vamp",
+        "nnetwork": "nf",
+        "hidden_size": 64,
+        "epochs": 100,
+        "initial_lr": 1e-4,
+        "n_layers": 10,
         "batch_size": 4000
     }
 }
-deca - nf - vamp/constant diffusion:
+ntl9 - nf - vamp+condiff - (sum of the squares of dominant eigs):
+{
+    "data_path": "results",
+    "dt":0.001,
+    "return_dlogp": false,
+    "cg_dim": 4,
+    "slow_cg_dim": 2,
+    "n_clusters": 3,
+    "rff_sigma": 1,
+    "rff_nfeat": 300,
+    "diff_const": 15,
+    "lambda_weight": 15,
+    "order_swapped": false,
+    "example": "ntl9",
+    "nn_params":{
+        "retrain": true,
+        "loss": "vamp_condiff",
+        "nnetwork": "nf",
+        "hidden_size": 64,
+        "epochs": 100,
+        "initial_lr": 1e-4,
+        "n_layers": 10,
+        "batch_size": 4000
+    }
+}
+ntl9 - resnet - vamp/vamp+condiff - (sum of the squares of dominant eigs):
+
+{
+    "data_path": "results",
+    "dt":0.001,
+    "return_dlogp": false,
+    "cg_dim": 4,
+    "slow_cg_dim": 2,
+    "n_clusters": 3,
+    "rff_sigma": 1,
+    "rff_nfeat": 300,
+    "diff_const": 5,
+    "lambda_weight": 8,
+    "order_swapped": true,
+    "example": "ntl9",
+    "nn_params":{
+        "retrain": true,
+        "loss": "vamp_condiff",
+        "nnetwork": "resnet",
+        "hidden_size": 64,
+        "epochs": 50,
+        "initial_lr": 4e-4,
+        "n_layers": 10,
+        "batch_size": 2000
+    }
+}
+deca - resnet - vamp (sum of squares):
 {
     "data_path": "results",
     "dt": 1,
@@ -67,24 +138,70 @@ deca - nf - vamp/constant diffusion:
     "cg_dim": 36,
     "slow_cg_dim": 4,
     "n_clusters": 4,
-    "rff_sigma": 8,
+    "rff_sigma": 10,
     "rff_nfeat": 300,
+    "diff_const": 5,
+    "lambda_weight": 4,
+    "order_swapped": false,
+    "example": "deca",
+    "nn_params":{
+        "retrain": true,
+        "loss": "vamp",
+        "nnetwork": "resnet",
+        "hidden_size": 64,
+        "epochs": 50,
+        "initial_lr": 4e-4,
+        "n_layers": 10,
+        "batch_size": 2000
+    }
+}
+deca - resnet - vamp+condiff:
+{
+    "data_path": "results",
+    "dt": 1,
+    "return_dlogp": false,
+    "cg_dim": 36,
+    "slow_cg_dim": 4,
+    "n_clusters": 4,
+    "rff_sigma": 10,
+    "rff_nfeat": 300,
+    "diff_const": 5,
+    "lambda_weight": 4,
     "order_swapped": false,
     "example": "deca",
     "nn_params":{
         "retrain": true,
         "loss": "vamp_condiff",
-        "nnetwork": "nf",
+        "nnetwork": "resnet",
         "hidden_size": 64,
-        "epochs": 80,
-        "initial_lr": 5e-4,
+        "epochs": 50,
+        "initial_lr": 1e-3,
         "n_layers": 10,
         "batch_size": 1000
     }
 }
-and
-optimizer = torch.optim.Adam([
-    {'params': net_params, 'lr': initial_lr},  # Standard LR for the network
-    {'params': [net.diff_const], 'lr': 5e-3}                # Larger LR for the scalar parameter
-])
-lambda_weight_diff = 5
+deca - nf - vamp (norm of the generator):
+{
+    "data_path": "results",
+    "dt": 1,
+    "return_dlogp": false,
+    "cg_dim": 36,
+    "slow_cg_dim": 2,
+    "n_clusters": 4,
+    "rff_sigma": 10,
+    "rff_nfeat": 300,
+    "diff_const": 5,
+    "lambda_weight": 4,
+    "order_swapped": false,
+    "example": "deca",
+    "nn_params":{
+        "retrain": true,
+        "loss": "vamp",
+        "nnetwork": "nf",
+        "hidden_size": 64,
+        "epochs": 100,
+        "initial_lr": 2e-4,
+        "n_layers": 10,
+        "batch_size": 2000
+    }
+}
