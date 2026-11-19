@@ -25,6 +25,19 @@ def load_config(path:str):
         initial_lr: float
         n_layers: int = 8
         batch_size: int
+        regularization: bool = False
+
+    class HyperParams(BaseModel):
+        redo: bool = False
+        diff_const_list: list 
+        lambda_weight_list: list
+        n_runs: int
+        ref_diff_const: float
+        ref_lambda_weight: float
+        # rff_n_features: list
+        # rff_sigma_features: list
+        # ref_rff_n_features: int
+        # ref_rff_sigma_features: float
 
     class Parameters(BaseModel):
         data_path: str
@@ -40,6 +53,7 @@ def load_config(path:str):
         diff_const: float = 2.0
         lambda_weight: float
         beta: float = 1.0
+        n_runs: int = 4
 
         # The following 3 parameters are solely for lemon slice example
         lemon_ratio: float = 1.062
@@ -47,11 +61,10 @@ def load_config(path:str):
         pretrained_weights: bool = False
 
         nn_params: NeuralNetworkParams
-        # lemon_params: LemonSliceExample
-        # cln_params: ChignolinExample
-        # ntl9_params: NTL9Example
+        hyperparams: HyperParams
 
-    settings = json.load(open(path, 'r'))
+    with open(path, 'r') as config_file:
+        settings = json.load(config_file)
 
     params = Parameters.model_validate(settings)
     if params.cg_dim < params.slow_cg_dim:

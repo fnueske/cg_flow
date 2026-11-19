@@ -9,27 +9,27 @@ from cg_flow.develop.analyses.modules.tools import (
 )
 
 
-def loss_vamp(x_mapped, x, net, omega, diff_traj, config, mode_flag):
+def loss_vamp(x_mapped, x, net, omega, diff_traj, config, mode_flag, U_whitenning=None, s_whitenning=None):
 
-    # x_mapped = x_mapped[:,:config.slow_cg_dim]
-
+    n_clusters = config.n_clusters
+    slow_cg_dim = config.slow_cg_dim
     omega = torch.from_numpy(omega).to(x_mapped.device).to(x_mapped.dtype)
 
     # flag = mode_flag == 'train'
 
     jacobians = torch.zeros(
-        (*x.shape, config.slow_cg_dim), device=x.device, dtype=x.dtype
+        (*x.shape, slow_cg_dim), device=x.device, dtype=x.dtype
     )
 
-    for i in range(config.slow_cg_dim):
+    for i in range(slow_cg_dim):
         v = torch.zeros_like(
-            x_mapped[:, : config.slow_cg_dim], device=x.device, dtype=x.dtype
+            x_mapped[:, : slow_cg_dim], device=x.device, dtype=x.dtype
         )
         v[:, i] = 1.0
 
         # Calculate gradient of the i-th output with respect to x_mapped
         row_grad = torch.autograd.grad(
-            outputs=x_mapped[:, : config.slow_cg_dim],
+            outputs=x_mapped[:, : slow_cg_dim],
             inputs=x,
             grad_outputs=v,
             create_graph=True,
@@ -38,74 +38,79 @@ def loss_vamp(x_mapped, x, net, omega, diff_traj, config, mode_flag):
 
         jacobians[:, :, i] = row_grad
 
-    # if config.example == "lemon":
-    #     C1_simp = 0.5952
-    #     C2_simp = 0.5605
-    #     ratio = C1_simp/C2_simp
-    #     jacobians = torch.squeeze(jacobians)
-    #     a_cg = (
-    #         ratio*config.diff_mult
-    #         / config.beta
-    #         * (jacobians[:, 0] ** 2 + jacobians[:, 1] ** 2)
-    #     )
-    #     a_cg = a_cg[None, None, :]
-    # else:
-    #     a_cg_aux = torch.einsum("ijl, ijk -> ikl", diff_traj, jacobians)
-    #     a_cg = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
-    #     a_cg = a_cg.permute(1, 2, 0)
-
     a_cg_aux = torch.einsum("ijl, ijk -> ikl", diff_traj, jacobians)
     a_cg = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
     a_cg = a_cg.permute(1, 2, 0)
 
 
-    M0, Ml = rf.M_RFF_Generator(x_mapped[:, : config.slow_cg_dim], omega, a=a_cg)
+    M0, Ml, arg = rf.M_RFF_Generator(x_mapped[:, : slow_cg_dim], omega, a=a_cg)
+    M0 = M0 - M0.mean(dim=0, keepdim=True)    
+
     M = torch.matmul(M0.t(), M0)
+    r_max = 3 * config.n_clusters # (This is not stable: Ml.shape[-1]) # 2 * config.n_clusters
 
-    # if config.example == "lemon" and (config.nn_params.loss == "vamp" or config.nn_params.nnetwork == "resnet"):
-    #     Lr = rf.eigen_decomposition_simplified(
-    #         M, Ml, tol=1e-8, r_max=2 * config.n_clusters, r_min=config.n_clusters
-    #     )
-    #     loss = torch.einsum("ij,ij->", Lr, Lr) / Lr.size()[0]
-    # else:
-    #     eigs, _, _, _ = rf.eigen_decomposition(
-    #         M, Ml, tol=1e-8, r_max=Ml.size(-1), r_min=config.n_clusters
-    #     )
-    #     loss = torch.sum(eigs[1 : config.n_clusters] ** 2)
 
-    L = rf.eigen_decomposition_simplified(
-            M, Ml, tol=1e-8, r_max=2 * config.n_clusters, r_min=config.n_clusters
-        )
-    loss = torch.einsum("ij,ij->", L, L) / L.size()[0]
+    if config.nn_params.regularization:
+        U_whitenning, L = rf.eigen_decomposition_simplified(
+                M, Ml, tol=1e-8, r_max=r_max, r_min=n_clusters
+            )
 
-    # eigs, _, _, L = rf.eigen_decomposition(
-    #     M, Ml, tol=1e-8, r_max=Ml.size(-1), r_min=config.n_clusters
-    # )
-    # loss = torch.sum(eigs[1 : config.n_clusters] ** 2)
+        loss = torch.einsum("ij,ij->", L, L)
+        
+    else:
+        eigs, U_whitenning, L, s_whitenning = rf.eigen_decomposition(
+                M, Ml, tol=1e-8, r_max=r_max, r_min=n_clusters
+            )
+
+        loss = torch.norm(eigs[:n_clusters-1])**2
+
+        diagonal = torch.diagonal(a_cg, dim1=0, dim2=1)
+
+        loss_diff_std = 0.01 * torch.std(diagonal)
+        # print("loss_diff_std:", loss_diff_std)
+
+        loss = loss + loss_diff_std
+
+        # eta = 1
+        # mu = 1/(eigs[:n_clusters-1] + eta) 
+        # loss = -torch.sum(mu**2)
+
+            
+        # # Alpha is your regularization hyperparameter
+        # alpha = 1e-12
+
+        # reg_loss = alpha * torch.sum((s_whitenning - 1.0) ** 2)
+
+        # loss = loss + reg_loss
 
     if config.nn_params.loss == "vamp_condiff":
-        a_constant = torch.tensor([config.diff_const], dtype=torch.float64, device=x_mapped.device)
+      
+        DV = torch.cat([torch.einsum("ij, gj -> ijg", omega, -torch.sin(arg)),torch.einsum("ij, gj -> ijg", omega, torch.cos(arg))],dim=1)
+        ML_aux = (0.5) * DV * config.diff_const
+        Ml = torch.tensordot(ML_aux, DV, dims=[(0, 2), (0, 2)])
+
+        L_const = torch.matmul(U_whitenning.t(), torch.matmul(Ml, U_whitenning))
+
+        if config.nn_params.regularization:
+            
+            loss_gen = L - L_const
+
+            loss_diff = torch.einsum("ij,ij->", loss_gen, loss_gen)
+        else:
+           
+            eigs_const = torch.linalg.eigvalsh(L_const)
+
+            loss_diff = torch.norm(eigs[:n_clusters-1] - eigs_const[:n_clusters-1])**2
+
+            # mu_const = 1/(eigs_const[:n_clusters-1] + eta) 
+            # loss_diff = torch.norm(mu - mu_const)**2
+
+
+
+        loss = loss + config.lambda_weight * loss_diff
+
         
-        M0, Ml = rf.M_RFF_Generator(
-            x_mapped[:, : config.slow_cg_dim], omega, a=a_constant
-        )
-        M = torch.matmul(M0.t(), M0)
-
-        eigs_const, _, _, L_const = rf.eigen_decomposition(
-            M, Ml, tol=1e-8, r_max=Ml.size(-1), r_min=config.n_clusters
-        )
-
-        loss_gen = L - L_const
-
-        loss_diff = torch.einsum("ij,ij->", loss_gen, loss_gen) / loss_gen.size()[0]
-
-        # loss_diff = torch.norm(eigs[1:config.n_clusters] - eigs_const[1:config.n_clusters])
-
-        loss = loss + config.nn_params.lambda_weight_diff * loss_diff
-
-        
-    
-    return loss
+    return loss, U_whitenning, s_whitenning
 
 
 def loss_vamp_modified(x, net, config, mode_flag):

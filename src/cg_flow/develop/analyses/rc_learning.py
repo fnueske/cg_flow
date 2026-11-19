@@ -1,4 +1,3 @@
-import numpy as np
 import torch
 
 from cg_flow.develop.analyses.modules.nn_ff import ff_init
@@ -6,7 +5,7 @@ from cg_flow.develop.analyses.modules.nn_nf import nf_init
 from cg_flow.develop.analyses.modules.nn_resnet import resnet_init
 
 
-def rc_learning_analysis(data, diffusion, indices, config):
+def rc_learning_analysis(data, diffusion, indices, config, run_id):
 
     print("data size: ", data.shape)
 
@@ -55,25 +54,25 @@ def rc_learning_analysis(data, diffusion, indices, config):
     )
     
     if config.nn_params.nnetwork == "ff":
-        net, err_tr, err_val = ff_init(loader_train, loader_val, config, device)
+        net, err_tr, err_val = ff_init(loader_train, loader_val, config, device, run_id)
         net.eval()
         x_test_mapped = net(X_test)
         # diff_const = []
 
     elif config.nn_params.nnetwork == "nf":
         net, err_tr, err_val = nf_init( # diff_const
-            loader_train, loader_val, config, device
+            loader_train, loader_val, config, device, run_id
         )
         net.eval()
         x_test_mapped, _ = net(X_test)
 
     elif config.nn_params.nnetwork == "resnet":
         net, err_tr, err_val = resnet_init( # diff_const
-            loader_train, loader_val, config, device
+            loader_train, loader_val, config, device, run_id
         )
         net.eval()
         x_test_mapped = net(X_test)
-
+        
     # compute the Jacobian of the network output with respect to the input
     jacobians = torch.zeros(
         (*X_test.shape, config.slow_cg_dim), device=X_test.device, dtype=X_test.dtype
@@ -100,24 +99,5 @@ def rc_learning_analysis(data, diffusion, indices, config):
     a_cg = torch.einsum("ijl, ilr -> ijr", a_cg_aux, jacobians)
     a_cg = a_cg.permute(1, 2, 0).detach().cpu().numpy()
 
-    # if config.nn_params.loss == "vamp_condiff":
-    #     # a_con = np.exp(net.diff_const.detach().cpu().numpy())[0]
-    #     # a_con = net.diff_const.detach().cpu().numpy()[0]**2
-    #     a_con = config.diff_const
-    # else:
-    #     a_con = None
-
-    np.savez(
-        config.data_path
-        + f"/{config.example}_error_{config.nn_params.nnetwork}_{config.nn_params.loss}.npz",
-        err_tr=err_tr,
-        err_val=err_val,
-        test_data=X_test.detach().cpu().numpy(),
-        test_data_mapped=x_test_mapped[:, : config.slow_cg_dim].detach().cpu().numpy(),
-        test_indices=indices[2],
-        a_cg=a_cg,
-        # diff_const=a_con,
-        # diff_const_list=diff_const,
-    )
-
-    return x_test_mapped[:, : config.slow_cg_dim].cpu().detach().numpy().T, a_cg #, a_con
+    return x_test_mapped[:, : config.slow_cg_dim].cpu().detach().numpy().T, a_cg, \
+            err_tr, err_val, X_test.detach().cpu().numpy(), indices[2] 

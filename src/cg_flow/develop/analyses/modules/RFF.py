@@ -34,7 +34,7 @@ def M_RFF_Generator(X, Omega, a=1.0):
     arg = np.dot(X.T, Omega)
     M = np.hstack((np.cos(arg),np.sin(arg))) 
 
-    if isinstance(a, float) or isinstance(a, int):
+    if isinstance(a, (float, int)):
         DV = np.concatenate((np.einsum("ij, gj -> ijg", Omega, -np.sin(arg)),np.einsum("ij, gj -> ijg", Omega, np.cos(arg))),axis=1)
         ML_aux = (0.5) * DV * a
         ML = np.tensordot(ML_aux, DV, axes=[(0, 2), (0, 2)])

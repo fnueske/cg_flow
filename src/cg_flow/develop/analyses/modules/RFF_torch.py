@@ -42,75 +42,101 @@ def M_RFF_Generator(X, Omega, a=1.0):
         ML_aux = (0.5) * torch.einsum("irs, ijs -> jrs", DV, a)
         ML = torch.tensordot(ML_aux, DV, dims=[(0, 2), (0, 2)])
 
-    return M, ML
+    return M, ML, arg
 
 def eigen_decomposition_simplified(G0,G1,tol,r_max,r_min):
     """
     Compute eigenvalues and eigenvectors of the generator matrix.
 
-    tol, float:
-        cut-off for small singular values of mass matrix.
-
+    Parameters:
+    ----------
+    G0: torch.Tensor
+        The mass matrix.
+    G1: torch.Tensor
+        The generator matrix.
+    tol: float
+        The tolerance for the singular value decomposition.
+    r_max: int
+        The maximum rank.
+    r_min: int
+        The minimum rank.
 
     Returns:
     --------
-    L
+    U: torch.Tensor
+        The transformation to orthonormal basis (possibly of smaller size).
+    L: torch.Tensor
+        generator matrix for transformed basis
 
     """
     # Compute transformed generator matrix and transformation matrix:
-    _, L = compute_UL(G0, G1, tol, r_max, r_min)
+    U, L = compute_UL(G0, G1, tol, r_max, r_min)
 
-    return L
+    return U, L
 
 def eigen_decomposition(G0,G1,tol,r_max,r_min):
     """
     Compute eigenvalues and eigenvectors of the generator matrix.
 
-    tol, float:
-        cut-off for small singular values of mass matrix.
-
+    Parameters:
+    ----------
+    G0, torch.Tensor
+        The mass matrix.
+    G1, torch.Tensor
+        The time-lagged correlation matrix.
+    r_max, int
+        The maximum rank.
+    r_min, int
+        The minimum rank.
 
     Returns:
     --------
     kappa, ndarray(nev,)
         array of eigenvalues, sorted in ascending order.
-    V, ndarray(nf, nev)
-        array of corresponding eigenvectors.
-
+    U, ndarray(nf, r)
+        transformation to orthonormal basis (possible of smaller size)
+    L, ndarray(r, r)
+        generator matrix for transformed basis
+    s, ndarray(r,)
+        singular values of the mass matrix, sorted in descending order.
     """
     # Compute transformed generator matrix and transformation matrix:
-    U, L = compute_UL(G0, G1, tol, r_max, r_min)
+    U, L, s = compute_UL(G0, G1, tol, r_max, r_min)
+    
     # Diagonalize L:
-    # eps = 1e-6
-    # L = L + eps * torch.eye(L.size(-1), device=L.device)
-    kappa, V = torch.linalg.eigh(L)   
-    # ind = (kappa >= 0)
+    kappa = torch.linalg.eigvalsh(L)   
 
-    # kappa = kappa[ind]
-    # V = V[:, ind]
-    # Transform eigenvectors back to original basis:
-    V = torch.matmul(U, V)
-
-    return kappa, V, U, L
+    return kappa, U, L, s
 
 def compute_UL(G0,G1,tol,r_max,r_min):
     """
     Compute transformation U to orthonormal basis and generator matrix L.
-
-    tol, float:
-        cut-off for small singular values of mass matrix.
     
+    Parameters:
+    ----------
+    G0, torch.Tensor:
+        The mass matrix.
+    G1, torch.Tensor:
+        The time-lagged correlation matrix.
+    tol, float:
+        The tolerance for the singular value decomposition.
+    r_max, int:
+        The maximum rank.
+    r_min, int:
+        The minimum rank.
+             
     Returns:
     --------
     U, ndarray (nf, r):
         transformation to orthonormal basis (possible of smaller size)
     L, ndarray (r, r):
         generator matrix for transformed basis
+    s, ndarray (r,):
+        singular values of the mass matrix, sorted in descending order.
 
     """
     # Eigenvalue decomposition:
-    # eps = 1e-6
-    # G0 = G0 + eps * torch.eye(G0.size(-1), device=G0.device)
+    # U, s, _ = torch.svd_lowrank(G0, q=r_max)
 
     s, U = torch.linalg.eigh(G0)
 
@@ -118,23 +144,31 @@ def compute_UL(G0,G1,tol,r_max,r_min):
     s = torch.flip(s,dims=[0])
     U = torch.flip(U,dims=[1])
 
-    # Elminate small singular values:
-    ind = (s / s[0] >= tol)
+    # # Elminate small singular values:
+    # ind = (s / s[0] >= tol)
 
-    s = s[ind]
-    U = U[:, ind]
+    # s = s[ind]
+    # U = U[:, ind]
 
-    r = max(min(U.size(1), r_max), r_min) # ROM size
-    U = U[:,:r]
+    # r = max(min(U.size(1), r_max), r_min)
+
+    # s = s[:r]
+    # U = U[:, :r]
+
+    cutoff = s[0] * tol
+    r_computed = torch.count_nonzero(s >= cutoff).item()
+    r = max(min(r_computed, r_max), r_min)
+
     s = s[:r]
+    U = U[:, :r]
 
     # Transform basis:
-    U = U * (s ** (-0.5))
+    U_tr = U * (s ** (-0.5))
 
     # Compute projected generator matrices:
-    L = torch.matmul(U.t(), torch.matmul(G1, U))
+    L = torch.matmul(U_tr.t(), torch.matmul(G1, U_tr))
     
-    return U, L
+    return U_tr, L, s
 
 def spectral_analysis_edmd(Xfull, Omega, lag, nev, tol=1e-6):
     """

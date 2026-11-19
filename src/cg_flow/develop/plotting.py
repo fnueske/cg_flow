@@ -74,7 +74,10 @@ def plotting(config):
         plt.savefig("figures/lemon/lemon_potential.png")
         plt.close()
 
-        cg_res = np.load(data_path + f"/{example}_error_{network}_{loss_name}.npz")
+        rep_run = 0
+        cg_res = np.load(
+            config.data_path + f"/{example}_error_{network}_{loss_name}_run{rep_run}.npz"
+        )
 
         data = cg_res["test_data"].T
         data_mapped = cg_res["test_data_mapped"].T
@@ -83,13 +86,45 @@ def plotting(config):
         err_val = cg_res["err_val"]
         indices = cg_res["test_indices"]
 
-        gedmd_ref = np.load(data_path + f"/{example}_gedmd_ref.npz")
+        print(err_tr[-2:], np.min(err_tr))
+        
+        gedmd_ref = np.load(config.data_path + f"/{example}_gedmd_ref.npz")
+
         gedmd_learned = np.load(
-            data_path + f"/{example}_gedmd_{network}_{loss_name}_learned.npz"
+            config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned_run0.npz"
         )
+        its_learned = gedmd_learned["its"]
+        for i in range(1, config.n_runs):
+            its_learned = np.append(its_learned, np.load(
+                config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned_run{i}.npz"
+            )["its"], axis=1)
+
         if loss_name == "vamp_condiff":
             gedmd_learned_const = np.load(
-                data_path + f"/{example}_gedmd_{network}_learned_const.npz"
+                config.data_path + f"/{example}_gedmd_{network}_learned_const_run0.npz"
+            )
+            its_const_learned = gedmd_learned_const["its"]
+            for i in range(1, config.n_runs):
+                its_const_learned = np.append(its_const_learned, np.load(
+                    config.data_path + f"/{example}_gedmd_{network}_learned_const_run{i}.npz"
+                )["its"], axis=1)
+
+        # cg_res = np.load(data_path + f"/{example}_error_{network}_{loss_name}.npz")
+
+        # data = cg_res["test_data"].T
+        # data_mapped = cg_res["test_data_mapped"].T
+        # a_cg = cg_res["a_cg"]
+        # err_tr = cg_res["err_tr"]
+        # err_val = cg_res["err_val"]
+        # indices = cg_res["test_indices"]
+
+        gedmd_ref = np.load(data_path + f"/{example}_gedmd_ref.npz")
+        # gedmd_learned = np.load(
+        #     data_path + f"/{example}_gedmd_{network}_{loss_name}_learned.npz"
+        # )
+        if loss_name == "vamp_condiff":
+            gedmd_learned_const = np.load(
+                data_path + f"/{example}_gedmd_{network}_learned_const_run{rep_run}.npz"
             )
             its_const_learned = gedmd_learned_const["its"]
             chi_const_learned = gedmd_learned_const["chi"]
@@ -97,6 +132,9 @@ def plotting(config):
 
         its_edmd = np.load(data_path + f"/{example}_edmd.npy")
 
+        gedmd_learned = np.load(
+            data_path + f"/{example}_gedmd_{network}_{loss_name}_learned_run{rep_run}.npz"
+        )
         its_ref = gedmd_ref["its"]
         chi_ref = gedmd_ref["chi"]
         data_chi_ref = gedmd_ref["data"]
@@ -104,7 +142,7 @@ def plotting(config):
         chi_learned = gedmd_learned["chi"]
         data_learned = gedmd_learned["data"]
         indices_learned = gedmd_learned["indices"]
-        its_learned = gedmd_learned["its"]
+        # its_learned = gedmd_learned["its"]
 
         full_data = fulldata[0][:, indices]
 
@@ -237,7 +275,7 @@ def plotting(config):
 
         plt.figure(figsize=(12, 6))
         plt.subplot(1, 2, 1)
-        plt.scatter(*data, c=a_cg, s=10, vmax=10)
+        plt.scatter(*data, c=a_cg, s=10) #‌, vmax=10
         plt.colorbar()
         plt.ylabel("RC 2")
         plt.xlabel("RC 1")
@@ -256,7 +294,7 @@ def plotting(config):
         plt.close()
 
         plt.figure()
-        plt.scatter(*data, c=a_cg, s=10, vmax=18)
+        plt.scatter(*data, c=a_cg, s=10) # , vmax=18
         plt.colorbar()
         plt.ylabel("RC 2")
         plt.xlabel("RC 1")
@@ -265,6 +303,85 @@ def plotting(config):
             f"figures/{example}/{example}_diffusion_xy_{network}_{loss_name}.png"
         )
         plt.close()
+
+        # plt.figure()
+        # # Average samples over larger cells to avoid the piecewise look of a
+        # # triangulation based on individual samples.
+        # grid_size = 20
+        # xedges = np.linspace(np.min(data[0]), np.max(data[0]), grid_size + 1)
+        # yedges = np.linspace(np.min(data[1]), np.max(data[1]), grid_size + 1)
+        # xbin = np.clip(np.digitize(data[0], xedges) - 1, 0, grid_size - 1)
+        # ybin = np.clip(np.digitize(data[1], yedges) - 1, 0, grid_size - 1)
+        # bin_index = ybin * grid_size + xbin
+        # values = np.asarray(a_cg).squeeze()
+        # totals = np.bincount(
+        #     bin_index, weights=values, minlength=grid_size**2
+        # )
+        # counts = np.bincount(bin_index, minlength=grid_size**2)
+        # averaged = np.divide(
+        #     totals,
+        #     counts,
+        #     out=np.full(grid_size**2, np.nan),
+        #     where=counts > 0,
+        # ).reshape(grid_size, grid_size)
+        # contour = plt.contourf(
+        #     0.5 * (xedges[:-1] + xedges[1:]),
+        #     0.5 * (yedges[:-1] + yedges[1:]),
+        #     averaged,
+        #     levels=np.arange(0, 6, 0.5),
+        # ) # , vmax=10
+        # plt.colorbar(contour,  ticks=np.arange(0, 6, 1))
+        # plt.ylabel("y")
+        # plt.xlabel("x")
+        # plt.title("$a$")
+        # plt.tight_layout()
+        # plt.savefig(
+        #     f"figures/{example}/{example}_diffusion_xy_{network}_{loss_name}_con.png"
+        # )
+        # plt.close()
+        # print(np.mean(a_cg), np.min(a_cg), np.max(a_cg))
+        plt.figure()
+        hb = plt.hexbin(
+            data[0], data[1], 
+            C=np.asarray(a_cg).squeeze(), 
+            reduce_C_function=np.mean, 
+            gridsize=50, 
+            vmin=0, vmax=20, 
+            cmap='viridis'
+        )
+        plt.colorbar(hb, ticks=np.arange(0, 21, 2))
+        plt.ylabel("y")
+        plt.xlabel("x")
+        # plt.title("$a$")
+        plt.tight_layout()
+        plt.savefig(
+            f"figures/{example}/{example}_diffusion_xy_{network}_{loss_name}_averaged.png"
+        )
+        plt.close()
+
+        # values = np.asarray(a_cg).squeeze()
+
+        # # 1. Use NumPy to calculate the sum and the count per bin
+        # sums, xedges, yedges = np.histogram2d(data[0], data[1], bins=40, weights=values)
+        # counts, _, _ = np.histogram2d(data[0], data[1], bins=40)
+
+        # # 2. Divide to get the mean (suppressing divide-by-zero warnings for empty bins)
+        # with np.errstate(divide='ignore', invalid='ignore'):
+        #     mean_grid = sums / counts
+
+        # # 3. Plot the result
+        # plt.figure()
+        # # .T transposes the grid to match pcolormesh's expected (Y, X) coordinate orientation
+        # mesh = plt.pcolormesh(xedges, yedges, mean_grid.T, vmin=0, vmax=5.5, cmap='viridis')
+        # plt.colorbar(mesh, ticks=np.arange(0, 6, 1))
+        # plt.ylabel("y")
+        # plt.xlabel("x")
+        # plt.title("$a$")
+        # plt.tight_layout()
+        # plt.savefig(
+        #     f"figures/{example}/{example}_diffusion_xy_{network}_{loss_name}_con2.png"
+        # )
+        # plt.close()
 
         plt.figure()
         plt.plot(err_tr, "o-")
@@ -357,9 +474,101 @@ def plotting(config):
         plt.savefig(f"figures/{example}/{example}_pcca_cg_{network}_{loss_name}.png")
         plt.close()
 
+        if config.hyperparams.redo:
+
+            hyperparameters = np.load(
+                    data_path + f"/{example}_{network}_hyperparameters.npz"
+            )
+            diff_const_list = hyperparameters["diff_const_list"]
+            weight_list = hyperparameters["lambda_weight_list"]
+
+            its_diff_const_list = np.zeros((config.n_clusters-1, config.hyperparams.n_runs, 
+                                            len(diff_const_list)))
+            its_diff_list = np.zeros((config.n_clusters-1, config.hyperparams.n_runs, 
+                                            len(diff_const_list)))
+            its_weight_list = np.zeros((config.n_clusters-1, config.hyperparams.n_runs, 
+                                            len(weight_list)))
+            its_weight_const_list = np.zeros((config.n_clusters-1, config.hyperparams.n_runs, 
+                                            len(weight_list)))
+            for ii in range(config.hyperparams.n_runs):
+                for jj in range(len(diff_const_list)):
+                    its_diff_list[:, ii, jj] = np.mean(np.load(
+                        data_path + f"/{example}_gedmd_{network}_vamp_condiff_learned_hyper_diffconst{jj}_run{ii}.npz"
+                    )["its"], axis=1)
+                    its_diff_const_list[:, ii, jj] = np.mean(np.load(
+                        data_path + f"/{example}_gedmd_{network}_learned_const_hyper_diffconst{jj}_run{ii}.npz"
+                    )["its"], axis=1)
+                for jj in range(len(weight_list)):
+                    its_weight_list[:, ii, jj] = np.mean(np.load(
+                        data_path + f"/{example}_gedmd_{network}_vamp_condiff_learned_hyper_weight{jj}_run{ii}.npz"
+                    )["its"], axis=1)
+                    its_weight_const_list[:, ii, jj] = np.mean(np.load(
+                        data_path + f"/{example}_gedmd_{network}_learned_const_hyper_weight{jj}_run{ii}.npz"
+                    )["its"], axis=1)
+
+            eigenvalue_indices = np.arange(1, 4)
+            marker_cycle = ("o", "s", "^", "D", "v", "P", "X", "<", ">")
+            colors = {"standard": "tab:blue", "const": "tab:orange"}
+
+            # Plot each hyperparameter separately.  The color identifies standard
+            # versus constant ITS, while the marker identifies the hyperparameter.
+            panel_sets = (
+                (
+                    (its_diff_list, diff_const_list, "Full diffusion - $\\alpha$", "standard"),
+                    (its_diff_const_list, diff_const_list, "Const. diffusion - $\\alpha$", "const"),
+                ),
+                (
+                    (its_weight_list, weight_list, "Full diffusion -$\\lambda$", "standard"),
+                    (its_weight_const_list, weight_list, "Const. weight - $\\lambda$", "const"),
+                ),
+            )
+            panel_titles = (
+                "Diffusion constant parameter",
+                "Weight parameter",
+            )
+            panel_filenames = (
+                f"figures/{example}/{example}_its_{network}_vamp_condiff_hyper_diffusion.png",
+                f"figures/{example}/{example}_its_{network}_vamp_condiff_hyper_weight.png",
+            )
+            for sets, title, filename in zip(panel_sets, panel_titles, panel_filenames):
+                fig, ax = plt.subplots(figsize=(8, 5))
+                ax.errorbar(
+                    np.arange(1, config.n_clusters),
+                    np.mean(its_ref, axis=1),
+                    yerr=np.std(its_ref, axis=1),
+                    fmt="o",
+                    capsize=6,
+                    c='k',
+                    label="gEDMD - Reference",
+                )
+                for its_values, hyperparameters, label, style in sets:
+                    for hyperparameter_index, hyperparameter in enumerate(hyperparameters):
+                        values = its_values[:, :, hyperparameter_index]
+                        ax.errorbar(
+                            eigenvalue_indices,
+                            np.mean(values, axis=1),
+                            yerr=np.std(values, axis=1),
+                            color=colors[style],
+                            marker=marker_cycle[hyperparameter_index % len(marker_cycle)],
+                            linestyle="None",
+                            capsize=6,
+                            label=f"{label}: {hyperparameter}",
+                        )
+                # ax.set_title(title)
+                ax.set_xlabel("Timescale Index")
+                ax.set_xticks(eigenvalue_indices)
+                ax.grid(True, alpha=0.3)
+                ax.set_ylabel("Timescale")
+                ax.legend(loc="upper left", bbox_to_anchor=(1, 1))
+                fig.tight_layout()
+                plt.savefig(filename)
+                plt.close(fig)
+
     elif example == "deca":
+
+        rep_run = 0
         cg_res = np.load(
-            config.data_path + f"/{example}_error_{network}_{loss_name}.npz"
+            config.data_path + f"/{example}_error_{network}_{loss_name}_run{rep_run}.npz"
         )
 
         data = cg_res["test_data"].T
@@ -367,27 +576,45 @@ def plotting(config):
         a_cg = cg_res["a_cg"]
         err_tr = cg_res["err_tr"]
         err_val = cg_res["err_val"]
-
+        print(err_tr[-2:], np.min(err_tr))
+        
         gedmd_ref = np.load(config.data_path + f"/{example}_gedmd_ref.npz")
+
         gedmd_learned = np.load(
-            config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned.npz"
+            config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned_run0.npz"
         )
+        its_learned = gedmd_learned["its"]
+        for i in range(1, config.n_runs):
+            its_learned = np.append(its_learned, np.load(
+                config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned_run{i}.npz"
+            )["its"], axis=1)
+
         if loss_name == "vamp_condiff":
             gedmd_learned_const = np.load(
-                config.data_path + f"/{example}_gedmd_{network}_learned_const.npz"
+                config.data_path + f"/{example}_gedmd_{network}_learned_const_run0.npz"
             )
             its_const_learned = gedmd_learned_const["its"]
+            for i in range(1, config.n_runs):
+                its_const_learned = np.append(its_const_learned, np.load(
+                    config.data_path + f"/{example}_gedmd_{network}_learned_const_run{i}.npz"
+                )["its"], axis=1)
 
         its_edmd = np.load(config.data_path + f"/{example}_edmd.npy")
-
-        its_learned = gedmd_learned["its"]
+  
         its_ref = gedmd_ref["its"]
-        data_chi_learned = gedmd_learned["data"]
-        chi_learned = gedmd_learned["chi"]
         chi_ref = gedmd_ref["chi"]
         data_chi_ref = gedmd_ref["data"]
 
+
+        gedmd_learned = np.load(
+            config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned_run{rep_run}.npz"
+        )
+        data_chi_learned = gedmd_learned["data"]
+        chi_learned = gedmd_learned["chi"]
+
+
         rescale = np.mean(its_edmd, axis=1)[0] / np.mean(its_ref, axis=1)[0]
+
         plt.figure()
         plt.errorbar(
             np.arange(1, config.n_clusters),
@@ -433,13 +660,13 @@ def plotting(config):
         plt.figure()
         plt.plot(err_tr, "o-")
         plt.plot(err_val, "o-")
-        plt.hlines(
-            np.sum((1 / np.mean(its_ref, axis=1)) ** 2),
-            xmin=0,
-            xmax=len(err_val),
-            colors="k",
-        )
-        plt.yscale("log")
+        # plt.hlines(
+        #     np.sum((1 / np.mean(its_ref, axis=1)) ** 2),
+        #     xmin=0,
+        #     xmax=len(err_val),
+        #     colors="k",
+        # )
+        # plt.yscale("log")
         plt.ylabel("Loss")
         plt.xlabel("Epoch")
         plt.legend(["Train Loss", "Validation Loss", "Reference Loss"])
@@ -480,6 +707,24 @@ def plotting(config):
         plt.close()
 
         plt.figure()
+        hb = plt.hexbin(
+            data_mapped[0], data_mapped[1], 
+            C=np.asarray(a_cg[0,0]).squeeze(), 
+            reduce_C_function=np.mean, 
+            gridsize=40, 
+            vmin=0, #‌, vmax=20 
+            cmap='viridis'
+        )
+        plt.colorbar(hb) # , ticks=np.arange(0, 21, 2)
+        plt.ylabel("RC 2")
+        plt.xlabel("RC 1")
+        plt.tight_layout()
+        plt.savefig(f"figures/{example}/{example}_diffusion1_{network}_{loss_name}_averaged.png")
+        plt.close()
+        print(np.mean(a_cg[0, 0]), np.median(a_cg[0, 0]),np.min(a_cg[0, 0]), np.max(a_cg[0, 0]))
+        print(np.mean(a_cg[1, 1]), np.median(a_cg[1, 1]), np.min(a_cg[1, 1]), np.max(a_cg[1, 1]))
+
+        plt.figure()
         plt.scatter(
             *data_mapped[:2], c=a_cg[1, 1], s=10
         )  # vmax=1500 for nf and 6 for resnet
@@ -493,19 +738,33 @@ def plotting(config):
         plt.figure()
         marker = ["o", "^", "*", "s"]
         for ii in range(chi_learned.shape[1]):
-            ind = np.where(chi_learned[:, ii] >= 0.8)[0]
-            plt.scatter(*data_chi_learned[:2, ind], marker=marker[ii])
+            ind = np.where(chi_learned[:, ii] >= 0.85)[0]
+            plt.scatter(*data_chi_learned[:2, ind], marker=marker[ii], label=f"State {ii+1}")
         plt.xlabel("RC 1")
         plt.ylabel("RC 2", rotation=0)
+        plt.legend()
         # plt.title('PCCA States')
         plt.tight_layout()
         plt.savefig(f"figures/{example}/{example}_pcca_cg_{network}_{loss_name}.png")
         plt.close()
+        
+        hyper_parameters = ["diffconst", "weight", "nfeat", "sigmafeat"]
+        for param in hyper_parameters:
+            hyperparameter_path = data_path + f"/{example}_{network}_hyper_{param}.npz"
+            if not os.path.exists(hyperparameter_path):
+                continue
+            if param in ("diffconst", "weight"):
+                lossname_plot = "vamp_condiff"
+            else:
+                lossname_plot = "vamp"
+            param_list = np.load(hyperparameter_path)["param_list"]
+            hyper_plotter(config, param, param_list, lossname_plot, its_ref)
 
     elif example == "ntl9":
+        
+        rep_run = 0
         cg_res = np.load(
-            config.data_path
-            + f"/{example}_error_{config.nn_params.nnetwork}_{config.nn_params.loss}.npz"
+            config.data_path + f"/{example}_error_{network}_{loss_name}_run{rep_run}.npz"
         )
 
         data = cg_res["test_data"].T
@@ -514,30 +773,59 @@ def plotting(config):
         err_tr = cg_res["err_tr"]
         err_val = cg_res["err_val"]
 
+        plt.figure()
+        plt.scatter(data[0], data[1], c=a_cg[0, 0], s=10) 
+        plt.tight_layout()
+        plt.savefig(f"figures/{config.example}/ntl9_rc_learning_indices.png", dpi=300)
+        plt.close()
+        # exit()
         if config.order_swapped:
             data = data[::-1]
         gedmd_ref = np.load(config.data_path + f"/{example}_gedmd_ref.npz")
+
         gedmd_learned = np.load(
-            config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned.npz"
+            config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned_run0.npz"
         )
+        its_learned = gedmd_learned["its"]
+        for i in range(1, config.n_runs):
+            its_learned = np.append(its_learned, np.load(
+                config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned_run{i}.npz"
+            )["its"], axis=1)
+
+
         if loss_name == "vamp_condiff":
             gedmd_learned_const = np.load(
-                config.data_path + f"/{example}_gedmd_{network}_learned_const.npz"
+                config.data_path + f"/{example}_gedmd_{network}_learned_const_run0.npz"
             )
             its_const_learned = gedmd_learned_const["its"]
-            indices_const_learned = gedmd_learned_const["indices"]
-            chi_const_learned = gedmd_learned_const["chi"]
+            for i in range(1, config.n_runs):
+                its_const_learned = np.append(its_const_learned, np.load(
+                    config.data_path + f"/{example}_gedmd_{network}_learned_const_run{i}.npz"
+                )["its"], axis=1)
 
         its_edmd = np.load(config.data_path + f"/{example}_edmd.npy")
-
+  
         its_ref = gedmd_ref["its"]
         chi_ref = gedmd_ref["chi"]
         data_chi_ref = gedmd_ref["data"]
 
-        its_learned = gedmd_learned["its"]
-        chi_learned = gedmd_learned["chi"]
+
+        gedmd_learned = np.load(
+            config.data_path + f"/{example}_gedmd_{network}_{loss_name}_learned_run{rep_run}.npz"
+        )
         data_chi_learned = gedmd_learned["data"]
+        chi_learned = gedmd_learned["chi"]
         indices_learned = gedmd_learned["indices"]
+        print(np.mean(gedmd_learned["its"], axis=1))
+
+        if loss_name == "vamp_condiff":
+            gedmd_learned_const = np.load(
+                config.data_path + f"/{example}_gedmd_{network}_learned_const_run{rep_run}.npz"
+            )
+            indices_const_learned = gedmd_learned_const["indices"]
+            chi_const_learned = gedmd_learned_const["chi"]
+            print(np.mean(gedmd_learned_const["its"], axis=1))
+
 
         rescale = np.mean(its_edmd, axis=1)[0] / np.mean(its_ref, axis=1)[0]
 
@@ -566,6 +854,7 @@ def plotting(config):
             capsize=6,
             label="gEDMD - Learned CG",
         )
+
         if loss_name == "vamp_condiff":
             plt.errorbar(
                 np.arange(1, config.n_clusters),
@@ -586,7 +875,7 @@ def plotting(config):
         plt.figure()
         plt.plot(err_tr, "o-")
         plt.plot(err_val, "o-")
-        # plt.hlines(np.sum((1/np.mean(its_ref,axis=1))**2),xmin=0,xmax=len(err_val),colors='k')
+        plt.hlines(np.sum((1/np.mean(its_ref,axis=1))**2),xmin=0,xmax=len(err_val),colors='k')
         plt.yscale("log")
         plt.ylabel("Loss")
         plt.xlabel("Epoch")
@@ -595,7 +884,7 @@ def plotting(config):
         plt.savefig(f"figures/{example}/{example}_loss_{network}_{loss_name}.png")
         plt.close()
 
-        pcca_tol = 0.7
+        pcca_tol = 0.85
         plt.figure()
         marker = ["o", "^", "*", "s"]
         for ii in range(chi_ref.shape[1]):
@@ -612,9 +901,10 @@ def plotting(config):
         marker = ["o", "^", "*", "s"]
         for ii in range(chi_learned.shape[1]):
             ind = np.where(chi_learned[:, ii] >= pcca_tol)[0]
-            plt.scatter(*data_chi_learned[:2, ind], marker=marker[ii])
+            plt.scatter(*data_chi_learned[:2, ind], marker=marker[ii], label=f"State {ii+1}")
         plt.xlabel("RC 1")
         plt.ylabel("RC 2")
+        plt.legend()
         # plt.title('PCCA States')
         plt.tight_layout()
         plt.savefig(f"figures/{example}/{example}_pcca_cg_{network}_{loss_name}.png")
@@ -632,7 +922,7 @@ def plotting(config):
             f"figures/{example}/{example}_pcca_cg_inversed_{network}_{loss_name}.png"
         )
         plt.close()
-        print(np.mean(a_cg[0, 0]), np.mean(a_cg[1, 1]))
+
         plt.figure()
         plt.scatter(*data_mapped[:2], c=a_cg[0, 0], s=10)  # vmax=80 for nf and 20 for resnet
         plt.colorbar()
@@ -640,6 +930,25 @@ def plotting(config):
         plt.ylabel("RC 2")
         plt.tight_layout()
         plt.savefig(f"figures/{example}/{example}_diffusion1_{network}_{loss_name}.png")
+        plt.close()
+        print(np.mean(a_cg[0, 0]), np.median(a_cg[0, 0]), np.std(a_cg[0, 0]), np.min(a_cg[0, 0]), np.max(a_cg[0, 0]))
+        print(np.mean(a_cg[1, 1]), np.median(a_cg[1, 1]), np.std(a_cg[1, 1]), np.min(a_cg[1, 1]), np.max(a_cg[1, 1]))
+        print(np.std(np.diagonal(a_cg, axis1=0, axis2=1)))
+
+        plt.figure()
+        hb = plt.hexbin(
+            data_mapped[0], data_mapped[1], 
+            C=np.asarray(a_cg[0,0]).squeeze(), 
+            reduce_C_function=np.mean, 
+            gridsize=40, 
+            vmin=0, #‌, vmax=20 
+            cmap='viridis'
+        )
+        plt.colorbar(hb) # , ticks=np.arange(0, 21, 2)
+        plt.ylabel("RC 2")
+        plt.xlabel("RC 1")
+        plt.tight_layout()
+        plt.savefig(f"figures/{example}/{example}_diffusion1_{network}_{loss_name}_averaged.png")
         plt.close()
 
         plt.figure()
@@ -656,125 +965,112 @@ def plotting(config):
             marker = ["o", "^", "*", "s"]
             for ii in range(chi_const_learned.shape[1]):
                 ind = np.where(chi_const_learned[:, ii] >= pcca_tol)[0]
-                plt.scatter(*data[:, indices_const_learned][:2, ind], marker=marker[ii])
+                plt.scatter(*data_mapped[:, indices_const_learned][:2, ind], marker=marker[ii])
             plt.xlabel("x")
             plt.ylabel("y")
             # plt.title('C) PCCA States')
             plt.tight_layout()
             plt.savefig(
-                f"figures/{example}/{example}_pcca_cg_inversed_{network}_condiff.png"
+                f"figures/{example}/{example}_pcca_cg_{network}_condiff.png"
             )
             plt.close()
 
-    elif example == "aib":
-        cg_res = np.load(
-            config.data_path
-            + f"/{example}_error_{config.nn_params.nnetwork}_{config.nn_params.loss}.npz"
-        )
+        if config.hyperparams.redo:
+            hyperparameters = np.load(
+                    data_path + f"/{example}_{network}_hyperparameters.npz"
+            )
+            diff_const_list = hyperparameters["diff_const_list"]
+            weight_list = hyperparameters["lambda_weight_list"]
+            offset = [-0.05, 0, 0.05, 0.1]
+            
+            its_diff_const_list = np.zeros((config.n_clusters-1, config.hyperparams.n_runs, 
+                                            len(diff_const_list)))
+            its_diff_list = np.zeros((config.n_clusters-1, config.hyperparams.n_runs, 
+                                            len(diff_const_list)))
+            its_weight_list = np.zeros((config.n_clusters-1, config.hyperparams.n_runs, 
+                                            len(weight_list)))
+            its_weight_const_list = np.zeros((config.n_clusters-1, config.hyperparams.n_runs, 
+                                            len(weight_list)))
+            for ii in range(config.hyperparams.n_runs):
+                for jj in range(len(diff_const_list)):
+                    its_diff_list[:, ii, jj] = np.mean(np.load(
+                    data_path + f"/{example}_gedmd_{network}_vamp_condiff_learned_hyper_diffconst{jj}_run{ii}.npz"
+                    )["its"], axis=1)
+                    its_diff_const_list[:, ii, jj] = np.mean(np.load(
+                        data_path + f"/{example}_gedmd_{network}_learned_const_hyper_diffconst{jj}_run{ii}.npz"
+                    )["its"], axis=1)
+                for jj in range(len(weight_list)):
+                    its_weight_list[:, ii, jj] = np.mean(np.load(
+                        data_path + f"/{example}_gedmd_{network}_vamp_condiff_learned_hyper_weight{jj}_run{ii}.npz"
+                    )["its"], axis=1)
+                    its_weight_const_list[:, ii, jj] = np.mean(np.load(
+                        data_path + f"/{example}_gedmd_{network}_learned_const_hyper_weight{jj}_run{ii}.npz"
+                    )["its"], axis=1)
 
-        data = cg_res["test_data"].T
-        data_mapped = cg_res["test_data_mapped"].T
-        a_cg = cg_res["a_cg"]
-        err_tr = cg_res["err_tr"]
-        err_val = cg_res["err_val"]
+            eigenvalue_indices = np.arange(1, 3)
+            marker_cycle = ("o", "s", "^", "D", "v", "P", "X", "<", ">")
+            colors = {"standard": "tab:blue", "const": "tab:orange"}
 
-        gedmd_ref = np.load(config.data_path + f"/{example}_gedmd_ref.npz")
-        gedmd_learned = np.load(config.data_path + f"/{example}_gedmd_learned.npz")
-
-        its_ref = gedmd_ref["its"]
-        chi_ref = gedmd_ref["chi"]
-        data_chi_ref = gedmd_ref["data"]
-
-        its_learned = gedmd_learned["its"]
-        chi_learned = gedmd_learned["chi"]
-        data_chi_learned = gedmd_learned["data"]
-
-        plt.figure()
-        # plt.errorbar(np.arange(1,config.n_clusters), np.mean(its_edmd,axis=1), yerr=np.std(its_edmd,axis=1),
-        #              fmt='o', capsize=6, label='EDMD - Reference')
-        plt.errorbar(
-            np.arange(1, config.n_clusters),
-            np.mean(its_ref, axis=1),
-            yerr=np.std(its_ref, axis=1),
-            fmt="o",
-            capsize=6,
-            label="gEDMD - Reference",
-        )
-        plt.errorbar(
-            np.arange(1, config.n_clusters),
-            np.mean(its_learned, axis=1),
-            yerr=np.std(its_learned, axis=1),
-            fmt="o",
-            capsize=6,
-            label="gEDMD - Learned CG",
-        )
-        # plt.errorbar(np.arange(1,config.n_clusters), np.mean(its_const_learned,axis=1), yerr=np.std(its_const_learned,axis=1),
-        #              fmt='o', capsize=6, label='gEDMD - Learned CG - Const. diff.')
-        plt.xticks(np.arange(1, config.n_clusters))
-        plt.xlabel("Timescale Index")
-        plt.ylabel("Implied Timescale")
-        plt.legend()
-        plt.tight_layout()
-        plt.savefig(f"figures/{example}/{example}_its.png")
-        plt.close()
-
-        plt.figure()
-        plt.plot(err_tr, "o-")
-        plt.plot(err_val, "o-")
-        plt.hlines(
-            np.sum((1 / np.mean(its_ref, axis=1)) ** 2),
-            xmin=0,
-            xmax=len(err_val),
-            colors="k",
-        )
-        plt.yscale("log")
-        plt.ylabel("Loss")
-        plt.xlabel("Epoch")
-        plt.legend(["Train Loss", "Validation Loss", "Reference Loss"])
-        plt.tight_layout()
-        plt.savefig(f"figures/{example}/{example}_loss_{config.nn_params.loss}.png")
-        plt.close()
-
-        # pcca_tol = 0.7
-        # plt.figure()
-        # marker = ['o', '^', '*', 's']
-        # for ii in range(chi_ref.shape[1]):
-        #     ind = np.where(chi_ref[:,ii] >= pcca_tol)[0]
-        #     plt.scatter(*data_chi_ref[:2,ind], marker=marker[ii])
-        # plt.xlabel('TIC 1')
-        # plt.ylabel('TIC 2', rotation=0)
-        # plt.title('PCCA States')
-        # plt.tight_layout()
-        # plt.savefig(f'figures/{example}/{example}_pcca_ref.png')
-        # plt.close()
-
-        # plt.figure()
-        # marker = ['o', '^', '*', 's']
-        # for ii in range(chi_learned.shape[1]):
-        #     ind = np.where(chi_learned[:,ii] >= pcca_tol)[0]
-        #     plt.scatter(*data_chi_learned[:2,ind], marker=marker[ii])
-        # plt.xlabel('TIC 1')
-        # plt.ylabel('TIC 2', rotation=0)
-        # plt.title('PCCA States')
-        # plt.tight_layout()
-        # plt.savefig(f'figures/{example}/{example}_pcca_cg.png')
-        # plt.close()
-
-        # plt.figure()
-        # marker = ['o', '^', '*', 's']
-        # for ii in range(chi_learned.shape[1]):
-        #     ind = np.where(chi_learned[:,ii] >= pcca_tol)[0]
-        #     plt.scatter(*data[:,indices_learned][:2,ind], marker=marker[ii])
-        # plt.tight_layout()
-        # plt.savefig(f'figures/{example}/{example}_pcca_cg_inversed.png')
-        # plt.close()
-
+            # Plot each hyperparameter separately.  The color identifies standard
+            # versus constant ITS, while the marker identifies the hyperparameter.
+            panel_sets = (
+                (
+                    (its_diff_list, diff_const_list, "Full diffusion - $\\alpha$", "standard"),
+                    (its_diff_const_list, diff_const_list, "Const. diffusion - $\\alpha$", "const"),
+                ),
+                (
+                    (its_weight_list, weight_list, "Full diffusion - $\\lambda$", "standard"),
+                    (its_weight_const_list, weight_list, "Const. weight - $\\lambda$", "const"),
+                ),
+            )
+            panel_titles = ("Constant diffusion parameter", "Weight parameter")
+            panel_names = ("diffusion", "weight")
+            for sets, title, panel_name in zip(panel_sets, panel_titles, panel_names):
+                fig, ax = plt.subplots(figsize=(8, 5))
+                ax.errorbar(
+                    np.arange(1, config.n_clusters),
+                    np.mean(its_ref, axis=1),
+                    yerr=np.std(its_ref, axis=1),
+                    fmt="o",
+                    capsize=6,
+                    c='k',
+                    label="gEDMD - Reference",
+                )
+                for its_values, hyperparameters, label, style in sets:
+                    for offset_counter, (hyperparameter_index, hyperparameter) in enumerate(
+                        zip(range(len(hyperparameters)), hyperparameters)
+                    ):
+                        values = its_values[:, :, hyperparameter_index]
+                        ax.errorbar(
+                            eigenvalue_indices+offset[offset_counter],
+                            np.mean(values, axis=1),
+                            yerr=np.std(values, axis=1),
+                            color=colors[style],
+                            marker=marker_cycle[hyperparameter_index % len(marker_cycle)],
+                            linestyle="None",
+                            capsize=6,
+                            label=f"{label}: {hyperparameter}",
+                        )
+                # ax.set_title(title)
+                ax.set_xlabel("Timescale Index")
+                ax.set_xticks(eigenvalue_indices)
+                ax.grid(True, alpha=0.3)
+                ax.set_ylabel("Timescale")
+                ax.legend(loc="upper left", bbox_to_anchor=(1, 1))
+                # ax.set_ylim([0, 20])
+                ax.set_yscale("log")
+                fig.tight_layout()
+                plt.savefig(
+                    f"figures/{example}/{example}_its_{network}_{loss_name}_hyper_{panel_name}.png"
+                )
+                plt.close(fig)
 
 def checkpoints_plots(config):
 
+    run = 0
     cg_res = np.load(
         config.data_path
-        + f"/{config.example}_error_{config.nn_params.nnetwork}_{config.nn_params.loss}.npz"
+        + f"/{config.example}_error_{config.nn_params.nnetwork}_{config.nn_params.loss}_run{run}.npz"
     )
 
     data = cg_res["test_data"]
@@ -809,7 +1105,7 @@ def checkpoints_plots(config):
                 input_dim=config.cg_dim,
                 output_dim=config.slow_cg_dim,
                 hidden_dim=config.nn_params.hidden_size,
-                num_blocks=6,
+                num_blocks=config.nn_params.n_layers,
             )
             .to(device)
             .double()
@@ -819,7 +1115,7 @@ def checkpoints_plots(config):
         model_state_dict = torch.load(
             os.path.join(
                 config.data_path,
-                f"checkpoints/{config.example}/model_{config.nn_params.nnetwork}_{config.nn_params.loss}_epoch{i}.pth",
+                f"checkpoints/{config.example}/model_{config.nn_params.nnetwork}_{config.nn_params.loss}_epoch{i}_run{run}.pth",
             )
         )
 
@@ -843,6 +1139,87 @@ def checkpoints_plots(config):
         plt.savefig(f"figures/checkpoints/{config.example}/epoch{i}.png")
         plt.close()
 
+def hyper_plotter(config, param, param_list, loss_name, its_ref):
+
+    example = config.example
+    network = config.nn_params.nnetwork
+    data_path = config.data_path
+    n_runs = config.hyperparams.n_runs
+
+    offset = [-0.05, 0, 0.05, 0.1]
+    if loss_name == "vamp_condiff":
+        its_param_const = np.zeros((config.n_clusters-1, n_runs, 
+                                        len(param_list)))
+    its_param = np.zeros((config.n_clusters-1, n_runs, 
+                                    len(param_list)))
+    # print(param_list)
+    for ii in range(n_runs):
+        for jj in range(len(param_list)):
+            its_param[:, ii, jj] = np.mean(np.load(
+            data_path + f"/{example}_gedmd_{network}_{loss_name}_learned_hyper_{param}{jj}_run{ii}.npz"
+            )["its"], axis=1)
+            if loss_name == "vamp_condiff":
+                its_param_const[:, ii, jj] = np.mean(np.load(
+                    data_path + f"/{example}_gedmd_{network}_learned_const_hyper_{param}{jj}_run{ii}.npz"
+                )["its"], axis=1)
+    # print(n_runs)
+    # print(its_param[:,:,2])
+    # exit()
+    eigenvalue_indices = np.arange(1, config.n_clusters)
+    marker_cycle = ("o", "s", "^", "D", "v", "P", "X", "<", ">")
+    colors = {"standard": "tab:blue", "const": "tab:orange"}
+
+    if loss_name == "vamp_condiff":
+        panel_sets = (
+            (
+                (its_param, param_list, "Full diffusion - Param.", "standard"),
+                (its_param_const, param_list, "Const. diffusion - Param.", "const"),
+            )
+        )
+    else:
+        panel_sets = (
+            (
+                (its_param, param_list, "Full diffusion - Param.", "standard"),
+            )
+        )
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.errorbar(
+        np.arange(1, config.n_clusters),
+        np.mean(its_ref, axis=1),
+        yerr=np.std(its_ref, axis=1),
+        fmt="o",
+        capsize=6,
+        c='k',
+        label="gEDMD - Reference",
+    )
+    for its_values, hyperparameters, label, style in panel_sets:
+        for offset_counter, (hyperparameter_index, hyperparameter) in enumerate(
+            zip(range(len(hyperparameters)), hyperparameters)
+        ):
+            values = its_values[:, :, hyperparameter_index]
+            ax.errorbar(
+                eigenvalue_indices+offset[offset_counter],
+                np.mean(values, axis=1),
+                yerr=np.std(values, axis=1),
+                color=colors[style],
+                marker=marker_cycle[hyperparameter_index % len(marker_cycle)],
+                linestyle="None",
+                capsize=6,
+                label=f"{label}: {hyperparameter}",
+            )
+    # ax.set_title(title)
+    ax.set_xlabel("Timescale Index")
+    ax.set_xticks(eigenvalue_indices)
+    ax.grid(True, alpha=0.3)
+    ax.set_ylabel("Timescale")
+    ax.legend(loc="upper left", bbox_to_anchor=(1, 1))
+    # ax.set_ylim([0, 20])
+    ax.set_yscale("log")
+    fig.tight_layout()
+    plt.savefig(
+        f"figures/{example}/{example}_its_{network}_{loss_name}_hyper_{param}.png"
+    )
+    plt.close(fig)
 
 if __name__ == "__main__":
     # The script can be run via: python main.py --config config/setting_$EXAMPLE.json
@@ -852,5 +1229,32 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     config = load_config(args.config)
+
+    plot_settings = {
+        "axes.labelsize": 20,
+        "xtick.labelsize": 20,
+        "ytick.labelsize": 20,
+        "legend.fontsize": 15,
+        "legend.loc": "upper right",
+        "savefig.dpi": 300,
+        "axes.titlesize": 20,
+        "axes.titlepad": 10,
+        "font.family": "Latin Modern Math",
+        "mathtext.fontset": "stix",
+    }
+    # The following setup is for poster:
+    # plot_settings = {
+    #     "axes.labelsize": 25,
+    #     "xtick.labelsize": 25,
+    #     "ytick.labelsize": 25,
+    #     "legend.fontsize": 15,
+    #     "legend.loc": "upper right",
+    #     "savefig.dpi": 300,
+    #     "axes.titlesize": 30,
+    #     "axes.titlepad": 10,
+    #     "font.family": "Latin Modern Math",
+    #     "mathtext.fontset": "stix",
+    # }
+    mpl.rcParams.update(plot_settings)
 
     plotting(config)

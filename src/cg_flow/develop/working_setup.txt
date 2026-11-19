@@ -22,11 +22,11 @@ LemonSlice - nf - vamp:
         "epochs": 100,
         "initial_lr": 5e-4,
         "n_layers": 10,
-        "batch_size": 1000
+        "batch_size": 1000,
+        "regularization": true
     }
 }
 LemonSlice - nf - vamp/condiff:
-
 {
     "data_path": "results",
     "dt":0.001,
@@ -39,7 +39,7 @@ LemonSlice - nf - vamp/condiff:
     "example": "lemon",
     "beta": 1,
     "diff_const": 2,
-    "lambda_weight": 38, 
+    "lambda_weight": 40, 
     "new_data": false,
     "pretrained_weights": false,
     "nn_params":{
@@ -47,14 +47,23 @@ LemonSlice - nf - vamp/condiff:
         "loss": "vamp_condiff",
         "nnetwork": "nf",
         "hidden_size": 64,
-        "epochs": 150,
+        "epochs": 50,
         "initial_lr": 5e-4,
         "n_layers": 10,
-        "batch_size": 250
+        "batch_size": 1000,
+        "regularization": true
+    },
+    "hyperparams":{
+        "redo": true,
+        "n_runs": 4,
+        "diff_const_list": [1.0, 2.0, 5.0, 10.0],
+        "lambda_weight_list": [5, 20, 40, 100],
+        "ref_diff_const": 2.0,
+        "ref_lambda_weight": 40
     }
 }
 
-ntl9 - nf/resnet - vamp - (some of the squares of dominant eigs):
+ntl9 - nf - vamp - (some of the squares of dominant eigs):
 {
     "data_path": "results",
     "dt":0.001,
@@ -64,8 +73,8 @@ ntl9 - nf/resnet - vamp - (some of the squares of dominant eigs):
     "n_clusters": 3,
     "rff_sigma": 1,
     "rff_nfeat": 300,
-    "diff_const": 15,
-    "lambda_weight": 15,
+    "diff_const": 5,
+    "lambda_weight": 5,
     "order_swapped": false,
     "example": "ntl9",
     "nn_params":{
@@ -89,8 +98,8 @@ ntl9 - nf - vamp+condiff - (sum of the squares of dominant eigs):
     "n_clusters": 3,
     "rff_sigma": 1,
     "rff_nfeat": 300,
-    "diff_const": 15,
-    "lambda_weight": 15,
+    "diff_const": 4,
+    "lambda_weight": 5,
     "order_swapped": false,
     "example": "ntl9",
     "nn_params":{
@@ -98,14 +107,22 @@ ntl9 - nf - vamp+condiff - (sum of the squares of dominant eigs):
         "loss": "vamp_condiff",
         "nnetwork": "nf",
         "hidden_size": 64,
-        "epochs": 100,
-        "initial_lr": 1e-4,
+        "epochs": 60,
+        "initial_lr": 5e-4,
         "n_layers": 10,
-        "batch_size": 4000
+        "batch_size": 4000,
+        "regularization": false
+    },
+    "hyperparams":{
+        "redo": false,
+        "n_runs": 4,
+        "diff_const_list": [1.0, 5.0, 10],
+        "lambda_weight_list": [0.5, 5, 10, 50],
+        "ref_diff_const": 5,
+        "ref_lambda_weight": 5
     }
 }
-ntl9 - resnet - vamp/vamp+condiff - (sum of the squares of dominant eigs):
-
+ntl9 - resnet - vamp/vamp+condiff:
 {
     "data_path": "results",
     "dt":0.001,
@@ -115,19 +132,29 @@ ntl9 - resnet - vamp/vamp+condiff - (sum of the squares of dominant eigs):
     "n_clusters": 3,
     "rff_sigma": 1,
     "rff_nfeat": 300,
-    "diff_const": 5,
-    "lambda_weight": 8,
-    "order_swapped": true,
+    "diff_const": 10,
+    "lambda_weight": 5,
+    "order_swapped": false,
     "example": "ntl9",
+    "n_runs": 4,
     "nn_params":{
         "retrain": true,
         "loss": "vamp_condiff",
         "nnetwork": "resnet",
         "hidden_size": 64,
-        "epochs": 50,
+        "epochs": 70,
         "initial_lr": 4e-4,
         "n_layers": 10,
-        "batch_size": 2000
+        "batch_size": 5000,
+        "regularization": false
+    },
+    "hyperparams":{
+        "redo": false,
+        "n_runs": 4,
+        "diff_const_list": [1.0, 5.0, 10],
+        "lambda_weight_list": [0.5, 5, 10, 50],
+        "ref_diff_const": 5,
+        "ref_lambda_weight": 5
     }
 }
 deca - resnet - vamp (sum of squares):
@@ -180,7 +207,46 @@ deca - resnet - vamp+condiff:
         "batch_size": 1000
     }
 }
-deca - nf - vamp (norm of the generator):
+deca - nf - vamp:
+{
+    "data_path": "results",
+    "dt": 1,
+    "return_dlogp": false,
+    "cg_dim": 28,
+    "slow_cg_dim": 4,
+    "n_clusters": 4,
+    "rff_sigma": 2,
+    "rff_nfeat": 300,
+    "diff_const": 10,
+    "lambda_weight": 4,
+    "order_swapped": false,
+    "example": "deca",
+    "n_runs": 1,
+    "nn_params":{
+        "retrain": true,
+        "loss": "vamp",
+        "nnetwork": "nf",
+        "hidden_size": 64,
+        "epochs": 80,
+        "initial_lr": 5e-4,
+        "n_layers": 6,
+        "batch_size": 2000,
+        "regularization": false
+    },
+    "hyperparams":{
+        "redo": false,  
+        "n_runs": 3,
+        "diff_const_list": [5, 10, 15],
+        "lambda_weight_list": [1, 4, 16],
+        "rff_n_features": [200, 300, 400],
+        "rff_sigma_features": [1, 2, 3],
+        "ref_diff_const": 10,
+        "ref_lambda_weight": 4,
+        "ref_rff_n_features": 300,
+        "ref_rff_sigma_features": 2
+    }
+}
+deca - nf - vamp+condiff:
 {
     "data_path": "results",
     "dt": 1,
@@ -196,11 +262,11 @@ deca - nf - vamp (norm of the generator):
     "example": "deca",
     "nn_params":{
         "retrain": true,
-        "loss": "vamp",
+        "loss": "vamp_condiff",
         "nnetwork": "nf",
         "hidden_size": 64,
         "epochs": 100,
-        "initial_lr": 2e-4,
+        "initial_lr": 4e-4,
         "n_layers": 10,
         "batch_size": 2000
     }

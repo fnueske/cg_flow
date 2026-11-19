@@ -171,7 +171,7 @@ def dihedrals(xyz, atom_ind):
 
     return jnp.arctan2(y, x)
 
-def data_splitting(length, train_ratio=0.6, val_ratio=0, test_ratio=0):
+def data_splitting(length, train_ratio=0.6, val_ratio=0, test_ratio=0, seed=None):
     """
     Split sample indices into train, validation, and test subsets.
 
@@ -219,7 +219,7 @@ def data_splitting(length, train_ratio=0.6, val_ratio=0, test_ratio=0):
     is_scalar = np.isscalar(length)
 
     all_indices = []
-    seed = np.random.randint(0, 1000)
+    seed = seed if seed is not None else np.random.randint(0, 100)
     for l in lengths:
         rng = np.random.default_rng(seed)  
         shuffled_indices = rng.permutation(l)
@@ -239,6 +239,90 @@ def data_splitting(length, train_ratio=0.6, val_ratio=0, test_ratio=0):
         return all_indices[0]
     else:
         return tuple(all_indices)
+
+
+def randomized_block_split(total_length, ratios=[0.4, 0.1, 0.1], num_blocks=50, gap=200, seed=None):
+    """
+    Randomly splits a trajectory into Train, Val, and Test sets by permuting 
+    blocks of time. The ratios do not need to sum to 1 (unused blocks are dropped).
+    
+    Parameters
+    ----------
+    total_length : int
+        Total number of samples (l).
+    ratios : list of 3 floats
+        Fractions for [train, val, test]. Must satisfy sum(ratios) <= 1.0.
+    num_blocks : int
+        Total number of blocks to divide the trajectory into (e.g., 40-60).
+    gap : int
+        Number of time steps dropped at the end of each block to prevent boundary leakage.
+    seed : int, optional
+        Random seed. Leave as None for a different random split on every run.
+        
+    Returns
+    -------
+    train_idx, val_idx, test_idx : np.ndarray
+        Selected indices for each set.
+    """
+    if len(ratios) != 3:
+        raise ValueError(f"`ratios` must be a list of 3 elements: [train, val, test]. Got {len(ratios)}.")
+    
+    total_ratio = sum(ratios)
+    if total_ratio > 1.0 + 1e-7:
+        raise ValueError(f"Sum of ratios ({total_ratio:.3f}) cannot exceed 1.0.")
+    if any(r < 0 for r in ratios):
+        raise ValueError("All ratios must be non-negative.")
+
+    block_len = total_length // num_blocks
+    if block_len <= gap:
+        raise ValueError(
+            f"Block length ({block_len}) is smaller than or equal to gap ({gap}). "
+            f"Decrease `num_blocks` or decrease `gap`."
+        )
+
+    # 1. Determine the exact number of blocks assigned to each set
+    n_train = int(round(ratios[0] * num_blocks))
+    n_val   = int(round(ratios[1] * num_blocks))
+    n_test  = int(round(ratios[2] * num_blocks))
+
+    # Guard against rounding pushing the sum over num_blocks
+    while (n_train + n_val + n_test) > num_blocks:
+        if n_test > 0:
+            n_test -= 1
+        elif n_val > 0:
+            n_val -= 1
+        else:
+            n_train -= 1
+
+    # 2. Randomly permute the block IDs
+    rng = np.random.default_rng(seed)
+    shuffled_block_ids = rng.permutation(num_blocks)
+
+    train_block_ids = set(shuffled_block_ids[:n_train])
+    val_block_ids   = set(shuffled_block_ids[n_train : n_train + n_val])
+    test_block_ids  = set(shuffled_block_ids[n_train + n_val : n_train + n_val + n_test])
+    # Any block past (n_train + n_val + n_test) is completely ignored/unused.
+
+    train_idx, val_idx, test_idx = [], [], []
+
+    # 3. Collect indices for the selected blocks (leaving buffer gap)
+    for b in range(num_blocks):
+        # Skip unused blocks
+        if b not in train_block_ids and b not in val_block_ids and b not in test_block_ids:
+            continue
+            
+        b_start = b * block_len
+        b_end   = (b + 1) * block_len - gap  # drop boundary frames
+        indices = range(b_start, b_end)
+
+        if b in train_block_ids:
+            train_idx.extend(indices)
+        elif b in val_block_ids:
+            val_idx.extend(indices)
+        elif b in test_block_ids:
+            test_idx.extend(indices)
+
+    return np.array(train_idx), np.array(val_idx), np.array(test_idx)
 
 def _distances(t, CA_combinations):
     """Calculate pairwise distances between selected atoms.

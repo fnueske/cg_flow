@@ -239,7 +239,8 @@ class NFMap(nn.Module):
         return z, log_det_total
 
 
-def train_nf(net, loader_train, loader_val, config, device):
+
+def train_nf(net, loader_train, loader_val, config, device, run_id):
 
     loss_name = config.nn_params.loss
     epochs = int(config.nn_params.epochs)
@@ -247,7 +248,7 @@ def train_nf(net, loader_train, loader_val, config, device):
     data_path = config.data_path
     nnetwork = config.nn_params.nnetwork
     example = config.example
-    lambda_weight_diff = config.lambda_weight
+    # lambda_weight_diff = config.lambda_weight
 
     if config.nn_params.retrain:
 
@@ -269,7 +270,7 @@ def train_nf(net, loader_train, loader_val, config, device):
         #     ]
         # )
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-            optimizer, factor=0.8, patience=10, min_lr=1e-5, cooldown=5
+            optimizer, factor=0.8, patience=5, min_lr=1e-5, cooldown=5
         )
 
         best_val_loss = float("inf")
@@ -282,7 +283,7 @@ def train_nf(net, loader_train, loader_val, config, device):
 
         for epoch in pbar_epoch:
             Omega = rf.sample_rff_gaussian(
-                config.slow_cg_dim, config.rff_nfeat, config.slow_cg_dim / 2 
+                config.slow_cg_dim, config.rff_nfeat, config.rff_sigma 
             )
 
             if nan_counter >= 5:
@@ -306,8 +307,8 @@ def train_nf(net, loader_train, loader_val, config, device):
                 diff_jac = batch[1]
                 try:
                     output, _ = net(data)
-                    if loss_name == "vamp":
-                        loss = loss_vamp(
+                    if loss_name == "vamp" or loss_name == "vamp_condiff":
+                        loss, U_whitenning = loss_vamp(
                             output,
                             data,
                             net,
@@ -316,22 +317,10 @@ def train_nf(net, loader_train, loader_val, config, device):
                             config,
                             mode_flag="train",
                         )
-                        # loss = loss_vamp(output, data, net, Omega, diff_jac, input, mode_flag='train') + lambda_weight_ind*loss_ind(output, data, net, input) +\
-                        #     lambda_weight_diff* loss_diff(output, data, net, diff_jac, input, mode_flag='train') # lambda_weight, - 0.1 * torch.mean(log_det) #+ 1*loss_ind(output, data, F_theta, net) #+ loss_diff(output, data, net)
-                    elif loss_name == "vamp_condiff":
-                        vamploss = loss_vamp(
-                            output,
-                            data,
-                            net,
-                            Omega,
-                            diff_jac,
-                            config,
-                            mode_flag="train",
-                        )
-                        # loss = vamploss + lambda_weight_diff * torch.norm(
-                        #     vamploss - loss_diff_mod(output, net, Omega, config)
+                        # loss = lossvamp + lambda_weight_diff * torch.norm(
+                        #     lossvamp - loss_diff_mod(output, net, Omega, config)
                         # )
-                        loss = vamploss
+                        # loss = lossvamp
 
                     else:
                         raise ValueError(f"Unknown loss: {loss_name}")
@@ -362,8 +351,8 @@ def train_nf(net, loader_train, loader_val, config, device):
 
                 try:
                     output_val, _ = net(data_val)
-                    if loss_name == "vamp":
-                        val_loss = loss_vamp(
+                    if loss_name == "vamp" or loss_name == "vamp_condiff":
+                        val_loss, _ = loss_vamp(
                             output_val,
                             data_val,
                             net,
@@ -371,23 +360,25 @@ def train_nf(net, loader_train, loader_val, config, device):
                             diff_jac_val,
                             config,
                             mode_flag="val",
+                            U_whitenning=U_whitenning,
                         )
-                    elif loss_name == "vamp_condiff":
-                        # val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val') + lambda_weight_ind*loss_ind(output_val, data_val, net, input) + \
-                        #             lambda_weight_diff* loss_diff(output_val, data_val, net, diff_jac_val, input, mode_flag='val') # # lambda_weight,- 0.1 * torch.mean(log_det) #+ 1*loss_ind(output_val, data_val, F_theta, net) #+ loss_diff(output_val, batch[0], net)
-                        vamploss = loss_vamp(
-                            output_val,
-                            data_val,
-                            net,
-                            Omega,
-                            diff_jac_val,
-                            config,
-                            mode_flag="val",
-                        )
-                        # val_loss = vamploss + lambda_weight_diff * torch.norm(
-                        #     vamploss - loss_diff_mod(output_val, net, Omega, config)
+                    # elif loss_name == "vamp_condiff":
+                    #     # val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val') + lambda_weight_ind*loss_ind(output_val, data_val, net, input) + \
+                    #     #             lambda_weight_diff* loss_diff(output_val, data_val, net, diff_jac_val, input, mode_flag='val') # # lambda_weight,- 0.1 * torch.mean(log_det) #+ 1*loss_ind(output_val, data_val, F_theta, net) #+ loss_diff(output_val, batch[0], net)
+                    #     val_loss, _ = loss_vamp(
+                    #         output_val,
+                    #         data_val,
+                    #         net,
+                    #         Omega,
+                    #         diff_jac_val,
+                    #         config,
+                    #         mode_flag="val",
+                    #         U_whitenning=U_whitenning,
+                    #     )
+                        # val_loss = lossvamp + lambda_weight_diff * torch.norm(
+                        #     lossvamp - loss_diff_mod(output_val, net, Omega, config)
                         # )
-                        val_loss = vamploss
+                        # val_loss = lossvamp
                     else:
                         raise ValueError(f"Unknown loss: {loss_name}")
 
@@ -414,7 +405,7 @@ def train_nf(net, loader_train, loader_val, config, device):
                 torch.save(
                     net.state_dict(),
                     os.path.join(
-                        data_path, f"{example}_best_model_{nnetwork}_{loss_name}.pth"
+                        data_path, f"{example}_best_model_{nnetwork}_{loss_name}_run{run_id}.pth"
                     ),
                 )
 
@@ -438,22 +429,22 @@ def train_nf(net, loader_train, loader_val, config, device):
                 net.state_dict(),
                 os.path.join(
                     data_path,
-                    f"checkpoints/{example}/model_{nnetwork}_{loss_name}_epoch{epoch}.pth",
+                    f"checkpoints/{example}/model_{nnetwork}_{loss_name}_epoch{epoch}_run{run_id}.pth",
                 ),
             )
 
         model_state_dict = torch.load(
-            os.path.join(data_path, f"{example}_best_model_{nnetwork}_{loss_name}.pth")
+            os.path.join(data_path, f"{example}_best_model_{nnetwork}_{loss_name}_run{run_id}.pth")
         )
         net.load_state_dict(model_state_dict)
     else:
         model_state_dict = torch.load(
-            os.path.join(data_path, f"{example}_best_model_{nnetwork}_{loss_name}.pth"),
+            os.path.join(data_path, f"{example}_best_model_{nnetwork}_{loss_name}_run{run_id}.pth"),
             weights_only=False,
         )
         net.load_state_dict(model_state_dict)
 
-        cg_res = np.load(data_path + f"/{example}_error_{nnetwork}_{loss_name}.npz")
+        cg_res = np.load(data_path + f"/{example}_error_{nnetwork}_{loss_name}_run{run_id}.npz")
         epoch_train_losses = cg_res["err_tr"]
         epoch_val_losses = cg_res["err_val"]
         # epoch_diff_const = cg_res["diff_const"]
@@ -461,7 +452,8 @@ def train_nf(net, loader_train, loader_val, config, device):
     return net, epoch_train_losses, epoch_val_losses#, epoch_diff_const
 
 
-def nf_init(loader_train, loader_val, config, device):
+
+def nf_init(loader_train, loader_val, config, device, run_id):
     net = (
         NFMap(
             d=config.cg_dim,
@@ -472,5 +464,5 @@ def nf_init(loader_train, loader_val, config, device):
         .to(device)
         .double()
     )
-    results = train_nf(net, loader_train, loader_val, config, device)
+    results = train_nf(net, loader_train, loader_val, config, device, run_id)
     return results
