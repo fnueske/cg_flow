@@ -1,39 +1,58 @@
 import numpy as np
 from scipy.optimize import lsq_linear
 
+from cg_flow.develop.analyses.modules import RFF as rf
+from cg_flow.develop.analyses.modules.tools import data_splitting
+
 
 def fit_scalar_diffusion(
-    grad_psi: np.ndarray,
+    x: np.ndarray,
     a_loc: np.ndarray,
+    config: object,
+    data_split_ratio: list[float, float, float],
     enforce_nonneg: bool = True,
 ) -> tuple[float, float]:
-    """Find the optimal constant scalar diffusion a* (such that a_const = a* I_d)
-    that best replicates the state-dependent gEDMD stiffness matrix.
+    """Fit a constant isotropic diffusion to the local diffusion data.
 
-    Solves:
-        min_{a*} || A_true - a* G ||_F^2
-    where:
-        A_true[i, j] = sum_l grad_psi[l, i]^T @ a_loc[l] @ grad_psi[l, j]
-        G[i, j]      = sum_l grad_psi[l, i]^T @ grad_psi[l, j]
+    The function generates random Fourier basis-function gradients at the
+    samples selected by ``data_split_ratio``, constructs the corresponding
+    state-dependent and unweighted gEDMD stiffness matrices, and solves
+
+    ``min_a ||A_true - a G||_F^2``.
 
     Parameters
     ----------
-    grad_psi : np.ndarray, shape (m, N, d)
-        Gradients of the N basis functions evaluated at m sample points in
-        d-dimensional coarse-grained space.
-    a_loc : np.ndarray, shape (m, d, d) or (m,)
-        State-dependent local diffusion tensors (m, d, d) or isotropic local
-        scalars (m,) evaluated at the m sample points.
+    x : np.ndarray
+        Sample data with shape ``(d, n_samples)``.
+    a_loc : np.ndarray
+        Local diffusion data with shape ``(d, d, n_samples)`` for tensor-valued
+        diffusion or ``(n_samples,)`` for scalar diffusion.
+    config : object
+        Configuration providing ``rff_nfeat`` and ``rff_sigma``.
+    data_split_ratio : list[float, float, float]
+        Fractions used to split the samples into data subsets. The third subset
+        is used for fitting.
     enforce_nonneg : bool, default=True
-        If True, constrains a* >= 0 so the diffusion constant is physically valid.
+        If True, constrains the fitted scalar diffusion to be nonnegative.
 
     Returns
     -------
     a_star : float
-        The optimal constant scalar diffusion coefficient.
+        Fitted constant scalar diffusion coefficient.
     rel_residual : float
-        Relative Frobenius norm error ||A_true - a* G||_F / ||A_true||_F.
+        Relative Frobenius residual ``||A_true - a_star G||_F / ||A_true||_F``.
     """
+    omega = rf.sample_rff_gaussian(2, config.rff_nfeat, config.rff_sigma)
+    
+    indices = data_splitting(x.shape[1], *data_split_ratio)
+
+    a_loc = a_loc[..., indices[2]].T
+
+    arg = np.dot(x[:, indices[2]].T, omega)
+
+    grad_psi = np.concatenate((np.einsum("ij, gj -> ijg", omega, -np.sin(arg)),
+                               np.einsum("ij, gj -> ijg", omega, np.cos(arg))),axis=1).T
+
     m, N, d = grad_psi.shape
 
     # 1. Target gEDMD stiffness matrix A_true (N x N)

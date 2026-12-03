@@ -3,22 +3,32 @@
     "dt": 1,
     "return_dlogp": false,
     "cg_dim": 36,
-    "slow_cg_dim": 2,
+    "slow_cg_dim": 4,
     "n_clusters": 4,
-    "rff_sigma": 10,
+    "rff_sigma": 2,
     "rff_nfeat": 300,
     "diff_const": 5,
-    "lambda_weight": 4,
+    "lambda_weight": 15,
     "order_swapped": false,
     "example": "deca",
+    "n_runs": 4,
     "nn_params":{
         "retrain": true,
-        "loss": "vamp",
-        "nnetwork": "nf",
+        "loss": "vamp_condiff",
+        "nnetwork": "resnet",
         "hidden_size": 64,
         "epochs": 100,
-        "initial_lr": 2e-4,
+        "initial_lr": 5e-3,
         "n_layers": 10,
-        "batch_size": 2000
+        "batch_size": 1000,
+        "regularization": true
+    },
+    "hyperparams":{
+        "redo": true,  
+        "n_runs": 3,
+        "diff_const_list": [1, 5, 10],
+        "lambda_weight_list": [5, 10, 15],
+        "ref_diff_const": 5,
+        "ref_lambda_weight": 15
     }
 }

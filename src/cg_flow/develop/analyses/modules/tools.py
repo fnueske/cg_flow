@@ -1,8 +1,12 @@
+from itertools import combinations
+
 import jax.numpy as jnp
+import mdtraj as md
 import numpy as np
 import torch
 import torch.distributions as dist
 from jax import jacfwd, jacrev, jit, vmap
+from scipy.optimize import linear_sum_assignment
 from sklearn.mixture import GaussianMixture
 
 
@@ -171,6 +175,123 @@ def dihedrals(xyz, atom_ind):
 
     return jnp.arctan2(y, x)
 
+def compute_contact_map(trajs, config, topology):
+    """
+    Compute contact maps for a set of trajectories.
+
+    Parameters:
+    -----------
+    trajs: list of mdtraj.Trajectory
+        List of trajectories.
+    config: object
+        Configuration object containing parameters like number of runs, clusters, etc.
+    topology: mdtraj.Topology
+        Topology of the system.
+
+    Returns:
+    --------
+    contact_maps: dict
+        Dictionary of contact maps for each model.
+    CMS: dict
+        Dictionary of contact map similarity measures for each model.
+    """
+    pcca_tol = 0.8
+    n_runs = config.n_runs
+    n_states = config.n_clusters
+    network = config.nn_params.nnetwork
+    example = config.example
+    n_residues = topology.n_residues
+
+    models = ['vamp', 'vamp_condiff', 'vamp_condiff_const']
+
+    contact_maps = {
+        model: np.zeros((n_runs, n_states, n_residues, n_residues), dtype=np.float32)
+        for model in models
+    }
+
+    for model in ['vamp', 'vamp_condiff', 'vamp_condiff_const']: 
+        for run in range(config.n_runs):
+
+            if model in ['vamp', 'vamp_condiff']:
+                data = np.load(f'results/{example}_gedmd_{network}_{model}_learned_run{run}.npz')
+                indices_rc = np.load(f'results/{example}_error_{network}_{model}_run{run}.npz')['test_indices']
+            else:
+                data = np.load(f'results/{example}_gedmd_{network}_learned_const_run{run}.npz')
+                indices_rc = np.load(f'results/{example}_error_{network}_vamp_condiff_run{run}.npz')['test_indices']
+            chi = data['chi']
+            indices = data['indices']
+
+            x_data = np.concatenate(([t.xyz for t in trajs]), axis=0)[indices_rc][indices]
+
+            for i in range(chi.shape[1]):
+                
+                ind = np.where(chi[:,i] >= pcca_tol)[0]
+                traj = md.Trajectory(xyz=x_data[ind], topology=topology)
+                traj.superpose(traj, 0)
+                # Compute pairwise residue distances
+                # scheme options: 'closest-heavy' (recommended), 'closest', or 'ca'
+                distances, residue_pairs = md.compute_contacts(traj, contacts="all", scheme="closest-heavy")
+                # Apply a distance cutoff
+                cutoff_nm = 0.3
+                is_contact = (distances < cutoff_nm).astype(float)
+
+                contact_freq = is_contact.mean(axis=0)
+
+                # Reshape into a square (N_res x N_res) matrix
+                contact_map = md.geometry.contact.squareform(
+                    contact_freq[np.newaxis, :], residue_pairs
+                )[0]
+
+                # Store the contact map
+                contact_maps[model][run, i] = contact_map
+
+            # np.savez_compressed(f"results/{example}_{network}_all_contact_maps.npz", **contact_maps)
+
+        iu, ju = np.triu_indices(n_residues, k=2)  # Exclude diagonal and immediate neighbors
+
+        run_pairs = list(combinations(range(n_runs), 2))
+
+        ref_vecs = contact_maps['vamp'][-1][:, iu, ju]  # Shape: (n_states, n_contacts)
+        CMS = {}
+        aligned_contact_maps = {}
+
+        for model in models:
+            cmaps = contact_maps[model]
+            aligned = np.zeros_like(cmaps)
+
+            for run in range(n_runs):
+                run_vecs = cmaps[run][:, iu, ju]  # Shape: (n_states, n_contacts)
+                # Build (n_states, n_states) pairwise RMSD cost matrix
+                diff = ref_vecs[:, None, :] - run_vecs[None, :, :]
+                cost_matrix = np.sqrt(np.mean(diff ** 2, axis=-1))
+                
+                # Find optimal 1-to-1 assignment to match global reference ordering
+                _, col_ind = linear_sum_assignment(cost_matrix)
+                
+                # Reorder this run's states
+                aligned[run] = cmaps[run][col_ind]
+            
+            aligned_contact_maps[model] = aligned
+            CMS[model] = {}
+
+            for i in range(n_states):
+
+                # Extract upper-triangle vectors for all runs: shape (n_runs, n_contacts)
+                vecs = aligned[:, i, iu, ju]
+                
+                # Compute RMSD for each pair of runs
+                pair_rmsds = [
+                    np.sqrt(np.mean((vecs[r1] - vecs[r2]) ** 2))
+                    for r1, r2 in run_pairs
+                ]
+                
+                mean_rmsd = np.mean(pair_rmsds)
+                std_rmsd = np.std(pair_rmsds, ddof=1)
+                
+                CMS[model][i] = (mean_rmsd, std_rmsd)
+    np.savez(f'results/{example}_{network}_contact_map_results.npz',
+              cms=CMS, **{f"cmap_{model}": arr for model, arr in aligned_contact_maps.items()})
+        
 def data_splitting(length, train_ratio=0.6, val_ratio=0, test_ratio=0, seed=None):
     """
     Split sample indices into train, validation, and test subsets.

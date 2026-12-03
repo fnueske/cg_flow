@@ -51,12 +51,19 @@ def loss_vamp(x_mapped, x, net, omega, diff_traj, config, mode_flag, U_whitennin
 
 
     if config.nn_params.regularization:
-        U_whitenning, L = rf.eigen_decomposition_simplified(
+        U_whitenning, L, s_whitenning = rf.eigen_decomposition_simplified(
                 M, Ml, tol=1e-8, r_max=r_max, r_min=n_clusters
             )
 
         loss = torch.einsum("ij,ij->", L, L)
-        
+        # loss = torch.trace(L@L.T)
+
+        diagonal = torch.diagonal(a_cg, dim1=0, dim2=1)
+
+        loss_diff_std = 0.01 * torch.std(diagonal)
+
+        loss = loss + loss_diff_std
+                
     else:
         eigs, U_whitenning, L, s_whitenning = rf.eigen_decomposition(
                 M, Ml, tol=1e-8, r_max=r_max, r_min=n_clusters
@@ -64,10 +71,8 @@ def loss_vamp(x_mapped, x, net, omega, diff_traj, config, mode_flag, U_whitennin
 
         loss = torch.norm(eigs[:n_clusters-1])**2
 
-        diagonal = torch.diagonal(a_cg, dim1=0, dim2=1)
 
         loss_diff_std = 0.01 * torch.std(diagonal)
-        # print("loss_diff_std:", loss_diff_std)
 
         loss = loss + loss_diff_std
 
@@ -75,6 +80,7 @@ def loss_vamp(x_mapped, x, net, omega, diff_traj, config, mode_flag, U_whitennin
         # mu = 1/(eigs[:n_clusters-1] + eta) 
         # loss = -torch.sum(mu**2)
 
+        # diagonal = torch.diagonal(a_cg, dim1=0, dim2=1)
             
         # # Alpha is your regularization hyperparameter
         # alpha = 1e-12

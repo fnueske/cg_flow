@@ -15,9 +15,9 @@ class LemonPreprocessor(BasePreprocessor):
         
         lemonslice = LemonSlice(k=4, beta=config.beta)
 
-        C1_simp = 0.5952
-        C2_simp = 0.5605
-        ratio = C1_simp/C2_simp
+        # C1_simp = 0.5952
+        # C2_simp = 0.5605
+        # ratio = C1_simp/C2_simp
 
         if config.new_data:
             m = 100_000
@@ -33,20 +33,20 @@ class LemonPreprocessor(BasePreprocessor):
                 f.create_dataset('potential', data=V)
             X_full = X[:, ::delta]
             X_pol_full = X_pol[:, ::delta]
-            cg_data_full = X_pol[1, ::delta]
+            # cg_data_full = X_pol[1, ::delta]
         else:
             with h5py.File(f'data/lemon/lemon_nonsym_data_beta_{config.beta:.2f}.h5', 'r') as f:
                 X_full = f['x'][()][:, ::delta]
                 X_pol_full = f['x_pol'][()][:, ::delta]
-            cg_data_full = X_pol_full[1:, ::delta]
+            # cg_data_full = X_pol_full[1:, ::delta]
 
 
         diffusion = np.zeros(
             (X_full.shape[0], X_full.shape[0], X_full.shape[1]),
             dtype=X_full.dtype,
         )
-        diffusion[0,0, :] = ratio*config.diff_mult/config.beta
-        diffusion[1,1, :] = ratio*config.diff_mult/config.beta
+        diffusion[0,0, :] = config.diff_mult/config.beta # *ratio
+        diffusion[1,1, :] = config.diff_mult/config.beta #‌ *ratio
 
         data_split_ratio = [0.1, 0.1, 0.1]
         lag = 10

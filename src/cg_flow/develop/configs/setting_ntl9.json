@@ -14,7 +14,7 @@
     "n_runs": 4,
     "nn_params":{
         "retrain": true,
-        "loss": "vamp",
+        "loss": "vamp_condiff",
         "nnetwork": "resnet",
         "hidden_size": 64,
         "epochs": 70,

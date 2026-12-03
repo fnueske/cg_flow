@@ -258,7 +258,7 @@ def train_nf(net, loader_train, loader_val, config, device, run_id):
         #             module.weight.add_(torch.randn_like(module.weight) * .01)
 
         epochs = config.nn_params.epochs
-        optimizer = torch.optim.Adam(net.parameters(), lr=initial_lr)
+        optimizer = torch.optim.Adam(net.parameters(), lr=initial_lr, weight_decay=1e-4)
         # net_params = [p for p in net.parameters() if p is not net.diff_const]
         # optimizer = torch.optim.Adam(
         #     [
@@ -307,8 +307,8 @@ def train_nf(net, loader_train, loader_val, config, device, run_id):
                 diff_jac = batch[1]
                 try:
                     output, _ = net(data)
-                    if loss_name == "vamp" or loss_name == "vamp_condiff":
-                        loss, U_whitenning = loss_vamp(
+                    if loss_name in {"vamp", "vamp_condiff"}:
+                        loss, U_whitenning, s_whitenning = loss_vamp(
                             output,
                             data,
                             net,
@@ -317,10 +317,6 @@ def train_nf(net, loader_train, loader_val, config, device, run_id):
                             config,
                             mode_flag="train",
                         )
-                        # loss = lossvamp + lambda_weight_diff * torch.norm(
-                        #     lossvamp - loss_diff_mod(output, net, Omega, config)
-                        # )
-                        # loss = lossvamp
 
                     else:
                         raise ValueError(f"Unknown loss: {loss_name}")
@@ -351,8 +347,8 @@ def train_nf(net, loader_train, loader_val, config, device, run_id):
 
                 try:
                     output_val, _ = net(data_val)
-                    if loss_name == "vamp" or loss_name == "vamp_condiff":
-                        val_loss, _ = loss_vamp(
+                    if loss_name in {"vamp", "vamp_condiff"}:
+                        val_loss, _, _ = loss_vamp(
                             output_val,
                             data_val,
                             net,
@@ -361,24 +357,8 @@ def train_nf(net, loader_train, loader_val, config, device, run_id):
                             config,
                             mode_flag="val",
                             U_whitenning=U_whitenning,
-                        )
-                    # elif loss_name == "vamp_condiff":
-                    #     # val_loss = loss_vamp(output_val, data_val, net, Omega, diff_jac_val, input, mode_flag='val') + lambda_weight_ind*loss_ind(output_val, data_val, net, input) + \
-                    #     #             lambda_weight_diff* loss_diff(output_val, data_val, net, diff_jac_val, input, mode_flag='val') # # lambda_weight,- 0.1 * torch.mean(log_det) #+ 1*loss_ind(output_val, data_val, F_theta, net) #+ loss_diff(output_val, batch[0], net)
-                    #     val_loss, _ = loss_vamp(
-                    #         output_val,
-                    #         data_val,
-                    #         net,
-                    #         Omega,
-                    #         diff_jac_val,
-                    #         config,
-                    #         mode_flag="val",
-                    #         U_whitenning=U_whitenning,
-                    #     )
-                        # val_loss = lossvamp + lambda_weight_diff * torch.norm(
-                        #     lossvamp - loss_diff_mod(output_val, net, Omega, config)
-                        # )
-                        # val_loss = lossvamp
+                            s_whitenning=s_whitenning,
+                            )
                     else:
                         raise ValueError(f"Unknown loss: {loss_name}")
 
@@ -400,7 +380,7 @@ def train_nf(net, loader_train, loader_val, config, device, run_id):
             if (
                 epoch_val_losses[-1] < best_val_loss
                 and not np.isnan(epoch_val_losses[-1])
-                and epoch_val_losses[-1] > 1e-6
+                # and epoch_val_losses[-1] > 1e-6
             ):
                 torch.save(
                     net.state_dict(),
@@ -415,7 +395,7 @@ def train_nf(net, loader_train, loader_val, config, device, run_id):
 
             if (
                 best_val_loss - epoch_val_losses[-1] < 1e-4
-                or epoch_val_losses[-1] < 1e-6
+                # or epoch_val_losses[-1] < 1e-6
             ):
                 early_stopper_counter += 1
 

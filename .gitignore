@@ -4,4 +4,12 @@ src/cg_flow/develop/figures
 /src/cg_flow/develop/results
 /src/cg_flow/develop/mnist
 /src/cg_flow/develop/develop_backup.zip
-/src/cg_flow/develop/data
+*.npz
+*.npy
+*.dcd
+*.xtc
+*.h5
+/src/cg_flow/develop/data/aib
+/src/cg_flow/develop/data/Zenodo
+/src/cg_flow/develop/data/cln
+

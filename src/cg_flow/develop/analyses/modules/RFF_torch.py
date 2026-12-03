@@ -67,12 +67,13 @@ def eigen_decomposition_simplified(G0,G1,tol,r_max,r_min):
         The transformation to orthonormal basis (possibly of smaller size).
     L: torch.Tensor
         generator matrix for transformed basis
-
+    s: torch.Tensor
+        singular values of the mass matrix, sorted in descending order.
     """
     # Compute transformed generator matrix and transformation matrix:
-    U, L = compute_UL(G0, G1, tol, r_max, r_min)
+    U, L, s = compute_UL(G0, G1, tol, r_max, r_min)
 
-    return U, L
+    return U, L, s
 
 def eigen_decomposition(G0,G1,tol,r_max,r_min):
     """

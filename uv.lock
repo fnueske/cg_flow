@@ -264,7 +264,7 @@ requires-dist = [
     { name = "jupyter", specifier = ">=1.1.1" },
     { name = "matplotlib", specifier = "==3.10.3" },
     { name = "mdtraj", specifier = ">=1.11.1.post1" },
-    { name = "nglview", specifier = ">=4.0.1" },
+    { name = "nglview", specifier = "==4.0.1" },
     { name = "notebook", specifier = ">=7.5.5" },
     { name = "numpy", specifier = "==2.2.5" },
     { name = "pandas", specifier = "==2.2.3" },

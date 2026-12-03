@@ -10,17 +10,27 @@
     "example": "lemon",
     "beta": 1,
     "diff_const": 2,
-    "lambda_weight": 1,
+    "lambda_weight": 5, 
     "new_data": false,
     "pretrained_weights": false,
+    "n_runs": 4,
     "nn_params":{
         "retrain": true,
-        "loss": "vamp_condiff",
+        "loss": "vamp",
         "nnetwork": "resnet",
         "hidden_size": 64,
-        "epochs": 100,
-        "initial_lr": 1e-3,
+        "epochs": 80,
+        "initial_lr": 5e-4,
         "n_layers": 10,
-        "batch_size": 250
+        "batch_size": 2000,
+        "regularization": true
+    },
+    "hyperparams":{
+        "redo": false,
+        "n_runs": 4,
+        "diff_const_list": [1.0, 2.0, 5.0, 10.0],
+        "lambda_weight_list": [5, 20, 40, 100],
+        "ref_diff_const": 2.0,
+        "ref_lambda_weight": 5
     }
 }

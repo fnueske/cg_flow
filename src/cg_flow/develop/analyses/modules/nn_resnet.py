@@ -179,7 +179,7 @@ def train(net, loader_train, loader_val, config, device, run_id):
 
                 loss.backward()
                 loss_list.append(loss.item())
-                torch.nn.utils.clip_grad_norm_(net.parameters(), max_norm=1.0)
+                # torch.nn.utils.clip_grad_norm_(net.parameters(), max_norm=1.0)
                 optimizer.step()
                 pbar_batch.set_postfix(batch_loss=f"{loss.item():.4e}")
             epoch_train_losses.append(np.mean(loss_list) if loss_list else float("nan"))

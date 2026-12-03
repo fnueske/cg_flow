@@ -1,8 +1,10 @@
 import argparse
 import os
+from itertools import combinations
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+import mdtraj as md
 import numpy as np
 import torch
 
@@ -566,6 +568,18 @@ def plotting(config):
 
     elif example == "deca":
 
+        # local diffusion average
+        a_cg_list = []
+        for i in range(config.n_runs):
+            a_cg = np.load(
+                config.data_path + f"/{example}_error_{network}_{loss_name}_run{i}.npz"
+            )["a_cg"]
+            a_cg_mean = np.mean(np.diagonal(a_cg, axis1=0, axis2=1))
+            a_cg_list.append(a_cg_mean)
+
+        print("Average diffusion coefficient over runs:", np.mean(a_cg_list))
+        print("Standard deviation of diffusion coefficient over runs:", np.std(a_cg_list))
+
         rep_run = 0
         cg_res = np.load(
             config.data_path + f"/{example}_error_{network}_{loss_name}_run{rep_run}.npz"
@@ -576,8 +590,10 @@ def plotting(config):
         a_cg = cg_res["a_cg"]
         err_tr = cg_res["err_tr"]
         err_val = cg_res["err_val"]
-        print(err_tr[-2:], np.min(err_tr))
-        
+
+        print('a_cg[0, 0]',np.mean(a_cg[0, 0]), np.median(a_cg[0, 0]),np.min(a_cg[0, 0]), np.max(a_cg[0, 0]))
+        print('a_cg[1, 1]', np.mean(a_cg[1, 1]), np.median(a_cg[1, 1]), np.min(a_cg[1, 1]), np.max(a_cg[1, 1]))
+
         gedmd_ref = np.load(config.data_path + f"/{example}_gedmd_ref.npz")
 
         gedmd_learned = np.load(
@@ -611,7 +627,13 @@ def plotting(config):
         )
         data_chi_learned = gedmd_learned["data"]
         chi_learned = gedmd_learned["chi"]
+        print(np.mean(gedmd_learned["its"], axis=1))
 
+        if loss_name == "vamp_condiff":
+            its_const_rep = np.load(
+                    config.data_path + f"/{example}_gedmd_{network}_learned_const_run{rep_run}.npz"
+                )["its"]
+            print(np.mean(its_const_rep, axis=1))
 
         rescale = np.mean(its_edmd, axis=1)[0] / np.mean(its_ref, axis=1)[0]
 
@@ -666,7 +688,7 @@ def plotting(config):
         #     xmax=len(err_val),
         #     colors="k",
         # )
-        # plt.yscale("log")
+        plt.yscale("log")
         plt.ylabel("Loss")
         plt.xlabel("Epoch")
         plt.legend(["Train Loss", "Validation Loss", "Reference Loss"])
@@ -721,8 +743,7 @@ def plotting(config):
         plt.tight_layout()
         plt.savefig(f"figures/{example}/{example}_diffusion1_{network}_{loss_name}_averaged.png")
         plt.close()
-        print(np.mean(a_cg[0, 0]), np.median(a_cg[0, 0]),np.min(a_cg[0, 0]), np.max(a_cg[0, 0]))
-        print(np.mean(a_cg[1, 1]), np.median(a_cg[1, 1]), np.min(a_cg[1, 1]), np.max(a_cg[1, 1]))
+
 
         plt.figure()
         plt.scatter(
@@ -737,8 +758,10 @@ def plotting(config):
 
         plt.figure()
         marker = ["o", "^", "*", "s"]
+        classified = 0
         for ii in range(chi_learned.shape[1]):
             ind = np.where(chi_learned[:, ii] >= 0.85)[0]
+            classified += len(ind)
             plt.scatter(*data_chi_learned[:2, ind], marker=marker[ii], label=f"State {ii+1}")
         plt.xlabel("RC 1")
         plt.ylabel("RC 2", rotation=0)
@@ -747,7 +770,35 @@ def plotting(config):
         plt.tight_layout()
         plt.savefig(f"figures/{example}/{example}_pcca_cg_{network}_{loss_name}.png")
         plt.close()
+        print(f"Classified {classified} out of {data_chi_learned.shape[1]} samples.")
+
+        # Contact maps
+        results = np.load(f"results/deca_{network}_contact_map_results.npz", allow_pickle=True)
         
+        # contact_maps = results["contact_maps"]
+        CMS = results["cms"].item()
+        models = ['vamp', 'vamp_condiff', 'vamp_condiff_const']
+
+        for model in models:
+            for run in range(config.n_runs):
+                for i in range(config.n_clusters):
+                    contact_map = results[f"cmap_{model}"][run, i]
+                    # contact_map = contact_maps[model][run, i]
+                    plt.figure(figsize=(5, 4))
+                    plt.imshow(contact_map, cmap="Blues", origin="lower", vmin=0, vmax=1)
+                    plt.colorbar() # label=f"Contact Frequency (distance < {cutoff_nm} nm)"
+                    plt.xlabel("Residue Index")
+                    plt.ylabel("Residue Index")
+                    # plt.title("Trajectory Contact Map")
+                    plt.tight_layout()
+                    plt.savefig(f"figures/deca/deca_learned_pcca{i+1}_{network}_{model}_contact_run{run}.png",
+                                dpi=300, bbox_inches='tight')
+                    plt.close()
+        for model in models:
+            for i in range(config.n_clusters):
+                mean_rmsd, std_rmsd = CMS[model][i]
+                print(f"Model {model} | State {i}: RMSD = {mean_rmsd:.4f} ± {std_rmsd:.4f}")
+
         hyper_parameters = ["diffconst", "weight", "nfeat", "sigmafeat"]
         for param in hyper_parameters:
             hyperparameter_path = data_path + f"/{example}_{network}_hyper_{param}.npz"
@@ -761,8 +812,20 @@ def plotting(config):
             hyper_plotter(config, param, param_list, lossname_plot, its_ref)
 
     elif example == "ntl9":
-        
-        rep_run = 0
+
+        # local diffusion average
+        a_cg_list = []
+        for i in range(config.n_runs):
+            a_cg = np.load(
+                config.data_path + f"/{example}_error_{network}_{loss_name}_run{i}.npz"
+            )["a_cg"]
+            a_cg_mean = np.mean(np.diagonal(a_cg, axis1=0, axis2=1))
+            a_cg_list.append(a_cg_mean)
+
+        print("Average diffusion coefficient over runs:", np.mean(a_cg_list))
+        print("Standard deviation of diffusion coefficient over runs:", np.std(a_cg_list))
+        exit()
+        rep_run = 1 #resnet: 0 for vamp_condiff and 1 for vamp
         cg_res = np.load(
             config.data_path + f"/{example}_error_{network}_{loss_name}_run{rep_run}.npz"
         )
@@ -773,12 +836,10 @@ def plotting(config):
         err_tr = cg_res["err_tr"]
         err_val = cg_res["err_val"]
 
-        plt.figure()
-        plt.scatter(data[0], data[1], c=a_cg[0, 0], s=10) 
-        plt.tight_layout()
-        plt.savefig(f"figures/{config.example}/ntl9_rc_learning_indices.png", dpi=300)
-        plt.close()
-        # exit()
+        print(np.mean(a_cg[0, 0]), np.median(a_cg[0, 0]), np.std(a_cg[0, 0]), np.min(a_cg[0, 0]), np.max(a_cg[0, 0]))
+        print(np.mean(a_cg[1, 1]), np.median(a_cg[1, 1]), np.std(a_cg[1, 1]), np.min(a_cg[1, 1]), np.max(a_cg[1, 1]))
+        print(np.std(np.diagonal(a_cg, axis1=0, axis2=1)))
+
         if config.order_swapped:
             data = data[::-1]
         gedmd_ref = np.load(config.data_path + f"/{example}_gedmd_ref.npz")
@@ -825,7 +886,6 @@ def plotting(config):
             indices_const_learned = gedmd_learned_const["indices"]
             chi_const_learned = gedmd_learned_const["chi"]
             print(np.mean(gedmd_learned_const["its"], axis=1))
-
 
         rescale = np.mean(its_edmd, axis=1)[0] / np.mean(its_ref, axis=1)[0]
 
@@ -904,7 +964,7 @@ def plotting(config):
             plt.scatter(*data_chi_learned[:2, ind], marker=marker[ii], label=f"State {ii+1}")
         plt.xlabel("RC 1")
         plt.ylabel("RC 2")
-        plt.legend()
+        plt.legend(loc=3)
         # plt.title('PCCA States')
         plt.tight_layout()
         plt.savefig(f"figures/{example}/{example}_pcca_cg_{network}_{loss_name}.png")
@@ -931,9 +991,6 @@ def plotting(config):
         plt.tight_layout()
         plt.savefig(f"figures/{example}/{example}_diffusion1_{network}_{loss_name}.png")
         plt.close()
-        print(np.mean(a_cg[0, 0]), np.median(a_cg[0, 0]), np.std(a_cg[0, 0]), np.min(a_cg[0, 0]), np.max(a_cg[0, 0]))
-        print(np.mean(a_cg[1, 1]), np.median(a_cg[1, 1]), np.std(a_cg[1, 1]), np.min(a_cg[1, 1]), np.max(a_cg[1, 1]))
-        print(np.std(np.diagonal(a_cg, axis1=0, axis2=1)))
 
         plt.figure()
         hb = plt.hexbin(
@@ -975,6 +1032,32 @@ def plotting(config):
             )
             plt.close()
 
+        # Contact maps
+        results = np.load(f"results/ntl9_{network}_contact_map_results.npz")
+        contact_maps = results["contact_maps"]
+        CMS = results["cms"]
+        models = ['vamp', 'vamp_condiff', 'vamp_condiff_const']
+
+        for model in models:
+            for run in range(config.n_runs):
+                for i in range(config.n_clusters):
+                    contact_map = contact_maps[model][run, i]
+                    plt.figure(figsize=(5, 4))
+                    plt.imshow(contact_map, cmap="Blues", origin="lower", vmin=0, vmax=1)
+                    plt.colorbar() # label=f"Contact Frequency (distance < {cutoff_nm} nm)"
+                    plt.xlabel("Residue Index")
+                    plt.ylabel("Residue Index")
+                    # plt.title("Trajectory Contact Map")
+                    plt.tight_layout()
+                    plt.savefig(f"figures/ntl9/ntl9_learned_pcca{i+1}_{network}_{model}_contact_run{run}.png",
+                                dpi=300, bbox_inches='tight')
+                    plt.close()
+        for model in models:
+            for i in range(config.n_clusters):
+                mean_rmsd, std_rmsd = CMS[model][i]
+                print(f"Model {model} | State {i}: RMSD = {mean_rmsd:.4f} ± {std_rmsd:.4f}")
+
+        # Hyperparameter analysis-related
         if config.hyperparams.redo:
             hyperparameters = np.load(
                     data_path + f"/{example}_{network}_hyperparameters.npz"

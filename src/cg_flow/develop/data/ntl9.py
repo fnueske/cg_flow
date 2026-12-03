@@ -7,7 +7,10 @@ from jax import config as jax_config
 from jax import vmap
 
 from cg_flow.develop.analyses.modules.RFF import tica_components
-from cg_flow.develop.analyses.modules.tools import jacobian
+from cg_flow.develop.analyses.modules.tools import (
+    compute_contact_map,
+    jacobian,
+)
 
 from .base import BasePreprocessor
 
@@ -105,4 +108,14 @@ class Ntl9Preprocessor(BasePreprocessor):
 
         return tica_data, diffusion, data_split_ratio, tica_data, self.lag
 
-            
+
+    def contact_map(self, config):
+
+        topology = md.load_topology("data/ntl9/NTL9.pdb")
+
+        trajs = []
+        for i in range(4):
+            traj = md.load(f"data/ntl9/MD_Traj_{i}.dcd", top=topology, stride=self.delta)
+            trajs.append(traj)
+
+        compute_contact_map(trajs, config, topology)
