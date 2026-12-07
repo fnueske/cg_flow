@@ -1,9 +1,0 @@
-The diffusion matrix is computed according to the following parameters:
-- Temperature (T): 350 K
-- Friction (\gamma): 1
-- Mass (M): 12 
-Moreover, it is assumed:
-- Distances unit: [nanometer]
-- Time: [picosecond]
-
-Note that the last two units are not fully confirmed. Thus, there might be factors missing. Please contact Vahid Nateghi for an updated opinion on the mising factor. 

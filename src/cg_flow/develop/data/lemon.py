@@ -53,3 +53,6 @@ class LemonPreprocessor(BasePreprocessor):
 
 
         return X_full, diffusion, data_split_ratio, X_full, lag, X_pol_full
+
+    def contact_map(self):
+        pass
