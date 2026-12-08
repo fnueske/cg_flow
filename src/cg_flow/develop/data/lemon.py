@@ -48,7 +48,7 @@ class LemonPreprocessor(BasePreprocessor):
         diffusion[0,0, :] = config.diff_mult/config.beta # *ratio
         diffusion[1,1, :] = config.diff_mult/config.beta #‌ *ratio
 
-        data_split_ratio = [0.1, 0.1, 0.1]
+        data_split_ratio = [0.15, 0.15, 0.15]
         lag = 10
 
 
