@@ -1,34 +1,25 @@
 [project]
 name = "cg-flow"
 version = "0.1.0"
-description = "Add your description here"
+description = "Flow-based Learning of Kinetics-Preserving Reaction Coordinates"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "deeptime>=0.4.5",
     "folx>=0.2.19",
     "h5py==3.13.0",
-    "ipympl>=0.10.0",
-    "ipywidgets>=8.1.8",
     "jax[cuda12]>=0.10.0",
-    "jupyter>=1.1.1",
     "matplotlib==3.10.3",
     "mdtraj>=1.11.1.post1",
-    "nglview==4.0.1",
-    "notebook>=7.5.5",
     "numpy==2.2.5",
     "pandas==2.2.3",
     "pydantic>=2.13.3",
-    "scikit-learn==1.7.0",
     "scipy==1.15.3",
     "torch==2.10.0",
-    "torchdiffeq==0.2.5",
-    "torchvision>=0.25.0",
     "tqdm==4.67.1",
 ]
 
 [project.scripts]
-cg-flow = "cg_flow.main:__main"
+cg-flow = "cg_flow.main:main"
 
 [build-system]
 requires = ["uv_build>=0.8.10,<0.9.0"]

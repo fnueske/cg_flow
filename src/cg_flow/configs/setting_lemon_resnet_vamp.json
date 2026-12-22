@@ -1,0 +1,33 @@
+{
+    "data_path": "results",
+    "dt":0.001,
+    "cg_dim":2,
+    "slow_cg_dim":1,
+    "n_clusters":4,
+    "rff_sigma": 0.5,
+    "rff_nfeat": 200,
+    "example": "lemon",
+    "beta": 1,
+    "diff_const": 2,
+    "lambda_weight": 10, 
+    "n_runs": 4,
+    "nn_params":{
+        "retrain": true,
+        "loss": "vamp",
+        "nnetwork": "resnet",
+        "hidden_size": 64,
+        "epochs": 80,
+        "initial_lr": 1e-3,
+        "n_layers": 10,
+        "batch_size": 250,
+        "regularization": true
+    },
+    "hyperparams":{
+        "redo": false,
+        "n_runs": 4,
+        "diff_const_list": [1.0, 2.0, 5.0, 10.0],
+        "lambda_weight_list": [5, 20, 40, 100],
+        "ref_diff_const": 2.0,
+        "ref_lambda_weight": 10
+    }
+}

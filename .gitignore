@@ -1,15 +1,12 @@
 __pycache__
-src/cg_flow/develop/figures
+src/cg_flow/figures
 .venv
-/src/cg_flow/develop/results
-/src/cg_flow/develop/mnist
-/src/cg_flow/develop/develop_backup.zip
+/src/cg_flow/results
+/src/cg_flow/mnist
 *.npz
 *.npy
 *.dcd
 *.xtc
 *.h5
-/src/cg_flow/develop/data/aib
-/src/cg_flow/develop/data/Zenodo
-/src/cg_flow/develop/data/cln
+
 

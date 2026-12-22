@@ -1,0 +1,32 @@
+{
+    "data_path": "results",
+    "dt":0.001,
+    "cg_dim": 4,
+    "slow_cg_dim": 2,
+    "n_clusters": 3,
+    "rff_sigma": 1,
+    "rff_nfeat": 300,
+    "diff_const": 5,
+    "lambda_weight": 5,
+    "example": "ntl9",
+    "n_runs": 4,
+    "nn_params":{
+        "retrain": true,
+        "loss": "vamp",
+        "nnetwork": "resnet",
+        "hidden_size": 64,
+        "epochs": 100,
+        "initial_lr": 1e-3,
+        "n_layers": 10,
+        "batch_size": 5000,
+        "regularization": false
+    },
+    "hyperparams":{
+        "redo": false,
+        "n_runs": 4,
+        "diff_const_list": [1.0, 5.0, 10],
+        "lambda_weight_list": [0.5, 5, 10, 50],
+        "ref_diff_const": 5,
+        "ref_lambda_weight": 5
+    }
+}
