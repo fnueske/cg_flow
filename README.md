@@ -8,6 +8,15 @@ To set up the environment, make sure `uv` is installed on your system. Then run 
 ```bash
 uv sync
 ```
+Next, you need to activate the environment by running:
+- macOS/Linux:
+```bash
+source .venv/bin/activate
+```
+- Windows:
+```bash
+.venv\Scripts\activate
+```
 
 To run the scripts properly, make sure your working directory is where `main.py` is located at `cg_flow/src/cg_flow/`.
 
@@ -27,7 +36,7 @@ python download_data.py
 To regenerate the figures shown in the paper, run the following command:
 
 ```bash
-python -m cg_flow.plotting --config configs/setting_$system_.json
+python -m cg_flow.plotting --config configs/setting_$system_*.json
 ```
 with `$system` being "lemon", "ntl9", or "deca".
 
