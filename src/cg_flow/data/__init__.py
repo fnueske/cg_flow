@@ -1,14 +1,10 @@
-from .aib import AibPreprocessor
-from .cln import ClnPreprocessor
 from .deca import DecaPreprocessor
 from .lemon import LemonPreprocessor
 from .ntl9 import Ntl9Preprocessor
 
 PREPROCESSOR_REGISTRY = {
     "lemon": LemonPreprocessor,
-    "cln": ClnPreprocessor,
     "ntl9": Ntl9Preprocessor,
-    "aib": AibPreprocessor,
     "deca": DecaPreprocessor,
 }
 

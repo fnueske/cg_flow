@@ -3,7 +3,7 @@ import os
 import mdtraj as md
 import numpy as np
 
-from cg_flow.develop.analyses.modules.tools import (
+from cg_flow.analyses.modules.tools import (
     compute_contact_map,
     compute_dihedrals_derivatives,
 )

@@ -1,5 +1,4 @@
 import itertools
-import os
 from pathlib import Path
 
 import mdtraj as md
@@ -7,8 +6,8 @@ import numpy as np
 from jax import config as jax_config
 from jax import vmap
 
-from cg_flow.develop.analyses.modules.RFF import tica_components
-from cg_flow.develop.analyses.modules.tools import (
+from cg_flow.analyses.modules.RFF import tica_components
+from cg_flow.analyses.modules.tools import (
     compute_contact_map,
     jacobian,
 )

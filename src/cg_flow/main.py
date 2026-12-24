@@ -4,16 +4,13 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from cg_flow.analyses.edmd import edmd_analysis
 from cg_flow.analyses.gedmd import gedmd_analysis
 from cg_flow.analyses.hyper_parametrization import (
     hyper_parametrization_analysis,
 )
 from cg_flow.analyses.modules.scriptutil import load_config
 from cg_flow.analyses.modules.tools import (
-    compute_contact_map,
     data_splitting,
-    randomized_block_split,
 )
 from cg_flow.analyses.rc_learning import rc_learning_analysis
 from cg_flow.data import get_preprocessor
@@ -39,15 +36,6 @@ def run(config_path: str):
     diffusion = data[1]
     data_split_ratio = data[2]
     cg_data = data[3]
-    lag = data[4]
-
-
-    ### EDMD analysis on the reference/original coordinates
-    # if isinstance(cg_data, list):
-    #     edmd_analysis(cg_data, lag, sum(data_split_ratio), config)
-    # else:
-    #     edmd_analysis([cg_data], lag, sum(data_split_ratio), config)
-    # print("EDMD analysis completed.")
 
     if isinstance(cg_data, list):
         cg_data = np.concatenate(cg_data, axis=1)
@@ -55,10 +43,10 @@ def run(config_path: str):
         x = np.concatenate(x, axis=1)
 
     ### ###
-    # # gEDMD analysis on the reference/original coordinates
-    # gedmd_analysis(cg_data, diffusion, sum(data_split_ratio), config, saved_tag="ref")
+    # gEDMD analysis on the reference/original coordinates
+    gedmd_analysis(cg_data, diffusion, sum(data_split_ratio), config, saved_tag="ref")
 
-    # print("gEDMD analysis completed.")
+    print("gEDMD analysis completed.")
 
     ### Hyperparameter screening for the RC learning and GEDMD analysis
     if config.hyperparams.redo:
@@ -69,18 +57,6 @@ def run(config_path: str):
     for run_id in range(config.n_runs):
         print(f"Run {run_id+1}/{config.n_runs} for learning the reaction coordinates.")
         indices = data_splitting(x.shape[1], *data_split_ratio)
-
-        # print(indices[0].shape, indices[1].shape, indices[2].shape)
-        # exit()
-        # indices = randomized_block_split(
-        #     total_length=x.shape[1],
-        #     ratios=data_split_ratio,
-        #     num_blocks=21,   # Chunks across the simulation
-        #     gap=300,         # dropped frames between chunks
-        #     seed=None        # Random every time
-        # )    
-        # print(indices[0].shape, indices[1].shape, indices[2].shape)
-        # exit()
 
         x_rc, diffusion_rc, err_tr, err_val, X_test, indices_rc = rc_learning_analysis(x, diffusion, indices, config, run_id)
 
@@ -106,7 +82,7 @@ def run(config_path: str):
             gedmd_analysis(x_rc, config.diff_const, 0.8, config, 
                            saved_tag=f"{config.nn_params.nnetwork}_learned_const_run{run_id}")
     
-    # system.contact_map(config)
+    system.contact_map(config)
 
     # Plotting
     plotting(config)
